@@ -715,12 +715,18 @@ bool LauncherBackend::ReorderGroup(const std::string& group_id, int target_index
         std::rotate(ordered.begin() + target_index, ordered.begin() + from_index, ordered.begin() + from_index + 1);
     }
 
+    std::vector<int> previous;
+    previous.reserve(ordered.size());
     for (int i = 0; i < static_cast<int>(ordered.size()); ++i) {
+        previous.push_back(ordered[i]->order);
         ordered[i]->order = i;
     }
-
+    if (!SaveData(error)) {
+        for (std::size_t i = 0; i < ordered.size(); ++i) ordered[i]->order = previous[i];
+        return false;
+    }
     AppendJournal("reorder_group", "id=" + group_id + " to_index=" + std::to_string(target_index));
-    return SaveData(error);
+    return true;
 }
 
 bool LauncherBackend::ReorderItemInGroup(const std::string& group_id, const std::string& item_id, int target_index, std::string* error) {
@@ -757,14 +763,18 @@ bool LauncherBackend::ReorderItemInGroup(const std::string& group_id, const std:
         return true;
     }
 
-    if (from_index < target_index) {
-        std::rotate(group->items.begin() + from_index, group->items.begin() + from_index + 1, group->items.begin() + target_index + 1);
-    } else {
-        std::rotate(group->items.begin() + target_index, group->items.begin() + from_index, group->items.begin() + from_index + 1);
+    const auto move = [&items = group->items](int from, int to) {
+        auto start = items.begin();
+        if (from < to) std::rotate(start + from, start + from + 1, start + to + 1);
+        else std::rotate(start + to, start + from, start + from + 1);
+    };
+    move(from_index, target_index);
+    if (!SaveData(error)) {
+        move(target_index, from_index);
+        return false;
     }
-
-    AppendJournal("reorder_item", "id=" + item_id + " group=" + group->name + " to_index=" + std::to_string(target_index));
-    return SaveData(error);
+    AppendJournal("reorder_item", "id=" + group->items[target_index].id + " group=" + group->name + " to_index=" + std::to_string(target_index));
+    return true;
 }
 
 std::string LauncherBackend::BasenameNoExt(const std::string& path) {

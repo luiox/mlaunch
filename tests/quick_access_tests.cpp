@@ -126,6 +126,33 @@ TEST_F(QuickAccessTest, MetadataSurvivesReloadAndDisabledLaunchDoesNotUpdate) {
     EXPECT_FALSE(loaded->items[0].enabled);
 }
 
+TEST_F(QuickAccessTest, SaveFailureLeavesOrderAndSeparatorsUntouched) {
+    const auto first = Add("Z");
+    const auto second = Add("A");
+    ASSERT_FALSE(first.empty());
+    ASSERT_FALSE(second.empty());
+    const int original = FindGroup(group)->order;
+    const auto other = backend->AddGroup("other", &error);
+    ASSERT_FALSE(other.empty());
+    const auto saved = std::filesystem::path(base.wstring() + L"_saved");
+    std::filesystem::rename(base, saved);
+    { std::ofstream block(base); ASSERT_TRUE(block.is_open()); }
+    EXPECT_FALSE(backend->ReorderGroup(other, 0, &error));
+    EXPECT_EQ(FindGroup(group)->order, original);
+    EXPECT_FALSE(backend->ReorderItemInGroup(group, first, 1, &error));
+    EXPECT_EQ(FindGroup(group)->items.front().id, first);
+    EXPECT_FALSE(backend->SortGroupItemsByName(group, &error));
+    EXPECT_EQ(FindGroup(group)->items.front().id, first);
+    core::ItemInput blank;
+    blank.item_type = "separator";
+    blank.insert_before_id = second;
+    EXPECT_FALSE(backend->UpsertItem(group, blank, &error));
+    EXPECT_EQ(FindGroup(group)->items.size(), 2u);
+    EXPECT_EQ(FindGroup(group)->items.back().id, second);
+    std::filesystem::remove(base);
+    std::filesystem::rename(saved, base);
+}
+
 TEST_F(QuickAccessTest, SaveFailureRollsBackPinAndRecent) {
     const auto id = Add("entry");
     ASSERT_FALSE(id.empty());
