@@ -954,72 +954,71 @@ bool AppWindow::MoveSelectedItemToGroup(const std::string& target_group_id) {
 }
 
 void AppWindow::ExecuteSearchCommand(const std::string& item_id) {
-    const std::string prefix = launcher::constants::kSearchCmdPrefix;
-    if (item_id.rfind(prefix, 0) != 0) {
+    const auto& settings = backend_.CurrentSettings();
+    if (!search_mode_ || search_input_ == nullptr ||
+        item_id != SearchController::CommandIdToItemId(search_controller_.GetActiveCommand())) return;
+    const auto parsed = core::search_command::Parse(
+        launcher::util::WideToUtf8(search_input_->GetText().GetData()), settings.command_mode, settings.search_engine);
+    const auto& displayed = search_controller_.GetParsedCommand();
+    if (parsed.kind != displayed.kind || parsed.engine != displayed.engine || parsed.keyword != displayed.keyword ||
+        parsed.target != displayed.target || parsed.arguments != displayed.arguments || parsed.command != displayed.command) {
+        status_.Warn("搜索内容已变化，请重新选择");
         return;
     }
-
-    const int cmd_id = std::stoi(item_id.substr(prefix.size()));
-    switch (cmd_id) {
-    case launcher::constants::search_cmd::kCmd: {
-        ShellExecuteW(nullptr, L"open", L"cmd.exe", nullptr, nullptr, SW_SHOWNORMAL);
-        status_.Info("已打开命令提示符");
-        break;
+    using core::search_command::Kind;
+    if (parsed.kind == Kind::Web) {
+        const std::wstring url = launcher::util::Utf8ToWide(core::search_command::Url(parsed));
+        const auto result = ShellExecuteW(m_hWnd, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        if (reinterpret_cast<INT_PTR>(result) <= 32) status_.Error("打开搜索失败");
+        else status_.Info("正在打开网页搜索");
+        return;
     }
-    case launcher::constants::search_cmd::kSettings: {
-        ShellExecuteW(nullptr, L"open", L"ms-settings:", nullptr, nullptr, SW_SHOWNORMAL);
-        status_.Info("已打开系统设置");
+    if (!settings.command_mode || parsed.kind == Kind::None) return;
+    std::wstring target, arguments, preview;
+    switch (parsed.kind) {
+    case Kind::Run:
+        target = launcher::util::Utf8ToWide(parsed.target);
+        arguments = launcher::util::Utf8ToWide(parsed.arguments);
+        preview = L"运行程序或文件：\n" + target + L"\n\n参数：\n" + (arguments.empty() ? L"（无）" : arguments);
         break;
+    case Kind::Shell:
+        target = L"cmd.exe";
+        arguments = L"/D /K " + launcher::util::Utf8ToWide(parsed.command);
+        preview = L"在命令提示符中执行：\n" + launcher::util::Utf8ToWide(parsed.command);
+        break;
+    case Kind::Cmd: target = L"cmd.exe"; arguments = L"/D"; preview = L"打开命令提示符：\ncmd.exe"; break;
+    case Kind::Settings: target = L"ms-settings:"; preview = L"打开 Windows 设置：\nms-settings:"; break;
+    case Kind::Shutdown: target = L"shutdown.exe"; arguments = L"/s /t 0"; preview = L"关闭计算机：\nshutdown.exe /s /t 0"; break;
+    case Kind::Reboot: target = L"shutdown.exe"; arguments = L"/r /t 0"; preview = L"重启计算机：\nshutdown.exe /r /t 0"; break;
+    case Kind::Logoff: target = L"shutdown.exe"; arguments = L"/l /t 0"; preview = L"注销当前用户：\nshutdown.exe /l /t 0"; break;
+    case Kind::Screenoff: preview = L"关闭显示器"; break;
+    default: return;
     }
-    case launcher::constants::search_cmd::kShutdown: {
-        const int confirmed = MessageBoxW(m_hWnd, L"确定要关机吗？", L"关机", MB_ICONQUESTION | MB_YESNO);
-        if (confirmed == IDYES) {
-            system("shutdown /s /t 0");
-            status_.Info("正在关机…");
-        } else {
-            status_.Info("已取消关机");
+    // Resolve built-in tools from the system directory, never the launcher's working directory.
+    if (parsed.kind != Kind::Run && (target == L"cmd.exe" || target == L"shutdown.exe")) {
+        wchar_t system_dir[MAX_PATH]{};
+        const UINT length = ::GetSystemDirectoryW(system_dir, MAX_PATH);
+        if (!length || length >= MAX_PATH) {
+            status_.Error("无法定位系统目录");
+            return;
         }
-        break;
+        target = std::wstring(system_dir) + L"\\" + target;
     }
-    case launcher::constants::search_cmd::kReboot: {
-        const int confirmed = MessageBoxW(m_hWnd, L"确定要重启吗？", L"重启", MB_ICONQUESTION | MB_YESNO);
-        if (confirmed == IDYES) {
-            system("shutdown /r /t 0");
-            status_.Info("正在重启…");
-        } else {
-            status_.Info("已取消重启");
-        }
-        break;
+    preview += L"\n\n确定执行吗？";
+    if (MessageBoxW(m_hWnd, preview.c_str(), L"确认执行", MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) != IDYES) {
+        status_.Info("已取消执行");
+        return;
     }
-    case launcher::constants::search_cmd::kLogoff: {
-        const int confirmed = MessageBoxW(m_hWnd, L"确定要注销当前用户吗？", L"注销", MB_ICONQUESTION | MB_YESNO);
-        if (confirmed == IDYES) {
-            system("shutdown /l /t 0");
-            status_.Info("正在注销…");
-        } else {
-            status_.Info("已取消注销");
-        }
-        break;
-    }
-    case launcher::constants::search_cmd::kScreenoff: {
+    if (!backend_.CurrentSettings().command_mode) { status_.Warn("命令模式已关闭"); return; }
+    if (parsed.kind == Kind::Screenoff) {
         SendMessage(m_hWnd, WM_SYSCOMMAND, SC_MONITORPOWER, 2);
         status_.Info("显示器已关闭");
-        break;
+        return;
     }
-    case launcher::constants::search_cmd::kBaidu: {
-        const std::wstring keyword = launcher::util::Utf8ToWide(search_controller_.GetBaiduKeyword());
-        if (keyword.empty()) {
-            ShellExecuteW(nullptr, L"open", L"https://www.baidu.com", nullptr, nullptr, SW_SHOWNORMAL);
-        } else {
-            std::wstring url = L"https://www.baidu.com/s?wd=" + keyword;
-            ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        }
-        status_.Info("正在打开百度搜索");
-        break;
-    }
-    default:
-        break;
-    }
+    const auto result = ShellExecuteW(m_hWnd, L"open", target.c_str(),
+                                      arguments.empty() ? nullptr : arguments.c_str(), nullptr, SW_SHOWNORMAL);
+    if (reinterpret_cast<INT_PTR>(result) <= 32) status_.Error("执行失败");
+    else status_.Info("已执行命令");
 }
 
 void AppWindow::EditSeparator(std::string group_id, std::string anchor, bool edit) {

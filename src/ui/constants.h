@@ -12,7 +12,9 @@ constexpr int kShutdown = 2;
 constexpr int kReboot = 3;
 constexpr int kLogoff = 4;
 constexpr int kScreenoff = 5;
-constexpr int kBaidu = 6;
+constexpr int kWeb = 7;
+constexpr int kRun = 8;
+constexpr int kShell = 9;
 } // namespace search_cmd
 
 constexpr char kSearchCmdPrefix[] = "__cmd__";

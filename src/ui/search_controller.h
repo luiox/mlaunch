@@ -4,6 +4,7 @@
 
 #include "constants.h"
 #include "launcher_search.h"
+#include "search_command.h"
 
 class AppWindow;
 
@@ -21,14 +22,13 @@ public:
     const std::vector<core::SearchResult>& Search(const std::string& query);
 
     int GetActiveCommand() const { return active_command_; }
-    const std::string& GetBaiduKeyword() const { return baidu_keyword_; }
+    const core::search_command::Parsed& GetParsedCommand() const { return parsed_command_; }
 
-    static int ParseCommand(const std::string& input, std::string* out_keyword);
     static std::string CommandIdToItemId(int cmd_id);
 
 private:
     AppWindow& owner_;
     core::LauncherSearch search_;
     int active_command_ = launcher::constants::search_cmd::kNone;
-    std::string baidu_keyword_;
+    core::search_command::Parsed parsed_command_;
 };

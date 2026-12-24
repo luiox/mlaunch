@@ -54,7 +54,7 @@ void SearchController::ToggleSearchMode() {
     if (!owner_.search_mode_ && owner_.search_input_ != nullptr) {
         owner_.search_input_->SetText(_T(""));
         active_command_ = launcher::constants::search_cmd::kNone;
-        baidu_keyword_.clear();
+        parsed_command_ = {};
     }
     UpdateSearchUi();
     owner_.RenderItems();
@@ -65,49 +65,23 @@ std::string SearchController::CommandIdToItemId(int cmd_id) {
     return launcher::constants::kSearchCmdPrefix + std::to_string(cmd_id);
 }
 
-int SearchController::ParseCommand(const std::string& input, std::string* out_keyword) {
-    std::string trimmed = input;
-    trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(),
-        [](unsigned char ch) { return !std::isspace(ch); }));
-    trimmed.erase(std::find_if(trimmed.rbegin(), trimmed.rend(),
-        [](unsigned char ch) { return !std::isspace(ch); }).base(), trimmed.end());
-
-    auto to_lower = [](const std::string& s) {
-        std::string result = s;
-        std::transform(result.begin(), result.end(), result.begin(),
-            [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-        return result;
-    };
-
-    const std::string lower = to_lower(trimmed);
-
-    if (lower == "cmd" || lower.rfind("cmd ", 0) == 0) {
-        return launcher::constants::search_cmd::kCmd;
+namespace {
+int CommandId(core::search_command::Kind kind) {
+    using core::search_command::Kind;
+    namespace cmd = launcher::constants::search_cmd;
+    switch (kind) {
+    case Kind::Web: return cmd::kWeb;
+    case Kind::Run: return cmd::kRun;
+    case Kind::Shell: return cmd::kShell;
+    case Kind::Cmd: return cmd::kCmd;
+    case Kind::Settings: return cmd::kSettings;
+    case Kind::Shutdown: return cmd::kShutdown;
+    case Kind::Reboot: return cmd::kReboot;
+    case Kind::Logoff: return cmd::kLogoff;
+    case Kind::Screenoff: return cmd::kScreenoff;
+    default: return cmd::kNone;
     }
-    if (lower == "setting" || lower == "settings" ||
-        lower.rfind("setting ", 0) == 0 || lower.rfind("settings ", 0) == 0) {
-        return launcher::constants::search_cmd::kSettings;
-    }
-    if (lower == "shutdown" || lower.rfind("shutdown ", 0) == 0) {
-        return launcher::constants::search_cmd::kShutdown;
-    }
-    if (lower == "reboot" || lower.rfind("reboot ", 0) == 0) {
-        return launcher::constants::search_cmd::kReboot;
-    }
-    if (lower == "logoff" || lower.rfind("logoff ", 0) == 0) {
-        return launcher::constants::search_cmd::kLogoff;
-    }
-    if (lower == "screenoff" || lower.rfind("screenoff ", 0) == 0) {
-        return launcher::constants::search_cmd::kScreenoff;
-    }
-    if (lower.rfind("baidu ", 0) == 0) {
-        if (out_keyword != nullptr) {
-            *out_keyword = trimmed.substr(6);
-        }
-        return launcher::constants::search_cmd::kBaidu;
-    }
-
-    return launcher::constants::search_cmd::kNone;
+}
 }
 
 void SearchController::HandleInputChanged() {
@@ -120,16 +94,18 @@ void SearchController::HandleInputChanged() {
         input = launcher::util::WideToUtf8(owner_.search_input_->GetText().GetData());
     }
 
-    std::string keyword;
-    const int command = ParseCommand(input, &keyword);
+    const auto& settings = owner_.backend_.CurrentSettings();
+    const auto parsed = core::search_command::Parse(input, settings.command_mode, settings.search_engine);
+    const int command = CommandId(parsed.kind);
     const int previous_command = active_command_;
-    const std::string previous_keyword = baidu_keyword_;
     active_command_ = command;
-    baidu_keyword_ = keyword;
+    parsed_command_ = parsed;
 
     // If filtering produces the same rows, keep the existing controls and selection.
     if (command == previous_command && command != launcher::constants::search_cmd::kNone &&
-        (command != launcher::constants::search_cmd::kBaidu || keyword == previous_keyword) &&
+        command != launcher::constants::search_cmd::kWeb &&
+        command != launcher::constants::search_cmd::kRun &&
+        command != launcher::constants::search_cmd::kShell &&
         owner_.item_ids_.size() == 1 &&
         owner_.item_ids_[0] == CommandIdToItemId(command)) {
         return;

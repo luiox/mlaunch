@@ -227,28 +227,40 @@ void ListController::RenderItems() {
 
             switch (active_cmd) {
             case launcher::constants::search_cmd::kCmd:
-                add_command_row(L"打开命令提示符", L"cmd", active_cmd);
+                add_command_row(L"打开命令提示符（需确认）", L"cmd", active_cmd);
                 break;
             case launcher::constants::search_cmd::kSettings:
-                add_command_row(L"打开系统设置", L"setting", active_cmd);
+                add_command_row(L"打开系统设置（需确认）", L"setting", active_cmd);
                 break;
             case launcher::constants::search_cmd::kShutdown:
-                add_command_row(L"关闭计算机", L"shutdown", active_cmd);
+                add_command_row(L"关闭计算机（需确认）", L"shutdown", active_cmd);
                 break;
             case launcher::constants::search_cmd::kReboot:
-                add_command_row(L"重启计算机", L"reboot", active_cmd);
+                add_command_row(L"重启计算机（需确认）", L"reboot", active_cmd);
                 break;
             case launcher::constants::search_cmd::kLogoff:
-                add_command_row(L"注销当前用户", L"logoff", active_cmd);
+                add_command_row(L"注销当前用户（需确认）", L"logoff", active_cmd);
                 break;
             case launcher::constants::search_cmd::kScreenoff:
-                add_command_row(L"关闭显示器", L"screenoff", active_cmd);
+                add_command_row(L"关闭显示器（需确认）", L"screenoff", active_cmd);
                 break;
-            case launcher::constants::search_cmd::kBaidu:
-                add_command_row(L"百度搜索", launcher::util::Utf8ToWide(owner_.search_controller_.GetBaiduKeyword()), active_cmd);
+            case launcher::constants::search_cmd::kWeb: {
+                const auto& parsed = owner_.search_controller_.GetParsedCommand();
+                const wchar_t* engine = parsed.engine == 1 ? L"必应搜索" : parsed.engine == 2 ? L"谷歌搜索" : L"百度搜索";
+                add_command_row(engine, launcher::util::Utf8ToWide(parsed.keyword), active_cmd);
                 break;
             }
-            // 命令行即唯一结果：自动选中，回车直接执行。
+            case launcher::constants::search_cmd::kRun: {
+                const auto& parsed = owner_.search_controller_.GetParsedCommand();
+                const auto preview = parsed.target + (parsed.arguments.empty() ? "" : "  " + parsed.arguments);
+                add_command_row(L"运行程序或文件（需确认）", launcher::util::Utf8ToWide(preview), active_cmd);
+                break;
+            }
+            case launcher::constants::search_cmd::kShell:
+                add_command_row(L"执行命令（需确认）", launcher::util::Utf8ToWide(owner_.search_controller_.GetParsedCommand().command), active_cmd);
+                break;
+            }
+            // 自动选中唯一的预览行；本地操作仍需确认。
             owner_.SelectItemByIndex(0);
             return;
         }

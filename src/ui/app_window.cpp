@@ -733,6 +733,8 @@ void AppWindow::ApplySettings(const core::Settings& previous) {
     }
     CancelGroupHover();
     if (previous.groups_on_right != next.groups_on_right) ApplyPanelSide();
+    if (search_mode_ && (previous.command_mode != next.command_mode || previous.search_engine != next.search_engine))
+        search_controller_.HandleInputChanged();
     if (previous.icon_size != next.icon_size || previous.list_density != next.list_density) {
         const auto selected_id = selected_item_id_;
         const auto selected_group = selected_item_group_id_;
