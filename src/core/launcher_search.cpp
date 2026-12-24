@@ -70,6 +70,32 @@ int Match(const std::string& text, const std::string& query, bool fuzzy) {
 }
 }
 
+QuickAccess BuildQuickAccess(const LauncherData& data, std::size_t recent_limit) {
+    QuickAccess rows;
+    for (std::size_t g = 0; g < data.groups.size(); ++g) {
+        const auto& group = data.groups[g];
+        if (group.hidden || LauncherBackend::IsRecycleBinId(group.id)) continue;
+        for (std::size_t i = 0; i < group.items.size(); ++i) {
+            const auto& item = group.items[i];
+            if (!item.enabled || item.item_type == "separator") continue;
+            if (item.pinned) {
+                rows.pinned.push_back({g, i});
+            } else if (item.last_used_ms > 0 && recent_limit) {
+                // Keep just the newest N entries; ties retain their original order.
+                auto& recent = rows.recent;
+                auto pos = std::upper_bound(recent.begin(), recent.end(), item.last_used_ms,
+                    [&data](std::int64_t time, const SearchResult& other) {
+                        return time > data.groups[other.group_index].items[other.item_index].last_used_ms;
+                    });
+                if (pos == recent.end() && recent.size() == recent_limit) continue;
+                recent.insert(pos, SearchResult{g, i});
+                if (recent.size() > recent_limit) recent.pop_back();
+            }
+        }
+    }
+    return rows;
+}
+
 bool LauncherSearch::Refresh(const LauncherData& data) {
     std::size_t index = 0;
     bool changed = false;

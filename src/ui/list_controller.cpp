@@ -83,6 +83,44 @@ void ListController::RenderItems() {
     owner_.selected_item_id_.clear();
     owner_.selected_item_group_id_.clear();
 
+    const auto& data = owner_.backend_.Data();
+    const auto add_app_row = [&](const core::Group& group, const core::LaunchItem& item, bool show_group) {
+        auto* row = new CListContainerElementUI();
+        row->SetFixedHeight(row_height);
+        row->SetAttribute(_T("inset"), _T("4,0,4,0"));
+        row->SetAttribute(_T("childpadding"), _T("10"));
+        row->SetAttribute(_T("childvalign"), _T("vcenter"));
+
+        auto* icon = new FileIconControl();
+        icon->SetFixedWidth(icon_size);
+        icon->SetFixedHeight(icon_size);
+        icon->SetIconPath(launcher::util::Utf8ToWide(owner_.icon_manager_.ParseItemIconSource(item)));
+        row->Add(icon);
+
+        auto* name = new CLabelUI();
+        const auto title = show_group ? item.name + "  [" + group.name + "]" : item.name;
+        name->SetText(launcher::util::Utf8ToWide(title).c_str());
+        name->SetTextColor(item.enabled ? 0xFF1A1A1A : 0xFF909090);
+        name->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        row->Add(name);
+        if (item.pinned && !show_group && !group.hidden) {
+            auto* star = new CLabelUI();
+            star->SetFixedWidth(18);
+            star->SetText(L"★");
+            star->SetTextColor(0xFF667F9C);
+            star->SetTextStyle(DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            row->Add(star);
+        }
+
+        owner_.items_list_->Add(row);
+        owner_.item_ids_.push_back(item.id);
+        owner_.item_group_ids_.push_back(group.id);
+    };
+    const auto add_result = [&](const core::SearchResult& result) {
+        const auto& group = data.groups[result.group_index];
+        add_app_row(group, group.items[result.item_index], true);
+    };
+
     if (owner_.search_mode_) {
         std::string keyword;
         if (owner_.search_input_ != nullptr) {
@@ -91,8 +129,30 @@ void ListController::RenderItems() {
 
         const int active_cmd = owner_.search_controller_.GetActiveCommand();
 
-        // 对齐原版：空输入不显示任何结果，改为三行居中提示。
         if (keyword.empty() && active_cmd == launcher::constants::search_cmd::kNone) {
+            const auto quick = core::BuildQuickAccess(data);
+            if (!quick.pinned.empty() || !quick.recent.empty()) {
+                const auto add_section = [&](const wchar_t* title, const std::vector<core::SearchResult>& entries) {
+                    if (entries.empty()) return;
+                    auto* heading = new CListContainerElementUI();
+                    heading->SetFixedHeight(26);
+                    heading->SetEnabled(false);
+                    heading->SetAttribute(_T("inset"), _T("8,0,4,0"));
+                    auto* label = new CLabelUI();
+                    label->SetText(title);
+                    label->SetTextColor(0xFF58697D);
+                    label->SetDisabledTextColor(0xFF58697D);
+                    label->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                    heading->Add(label);
+                    owner_.items_list_->Add(heading);
+                    owner_.item_ids_.emplace_back();
+                    owner_.item_group_ids_.emplace_back();
+                    for (const auto& result : entries) add_result(result);
+                };
+                add_section(L"固定常用", quick.pinned);
+                add_section(L"最近使用", quick.recent);
+                return;
+            }
             // 上下两个弹性行平分剩余高度；缩放或调整窗口时由列表自动重新居中。
             const auto add_spacer = [this]() {
                 auto* spacer = new CListContainerElementUI();
@@ -193,32 +253,8 @@ void ListController::RenderItems() {
             return;
         }
 
-        const auto& data = owner_.backend_.Data();
-        const auto& results = owner_.search_controller_.Search(keyword);
-        for (const auto& result : results) {
-            const auto& group = data.groups[result.group_index];
-            const auto& item = group.items[result.item_index];
-            auto* row = new CListContainerElementUI();
-            row->SetFixedHeight(row_height);
-            row->SetAttribute(_T("inset"), _T("4,0,4,0"));
-            row->SetAttribute(_T("childpadding"), _T("10"));
-            row->SetAttribute(_T("childvalign"), _T("vcenter"));
-
-            auto* icon = new FileIconControl();
-            icon->SetFixedWidth(icon_size);
-            icon->SetFixedHeight(icon_size);
-            icon->SetIconPath(launcher::util::Utf8ToWide(owner_.icon_manager_.ParseItemIconSource(item)));
-            row->Add(icon);
-
-            auto* name = new CLabelUI();
-            name->SetText(launcher::util::Utf8ToWide(item.name + "  [" + group.name + "]").c_str());
-            name->SetTextColor(item.enabled ? 0xFF1A1A1A : 0xFF909090);
-            name->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-            row->Add(name);
-
-            owner_.items_list_->Add(row);
-            owner_.item_ids_.push_back(item.id);
-            owner_.item_group_ids_.push_back(group.id);
+        for (const auto& result : owner_.search_controller_.Search(keyword)) {
+            add_result(result);
         }
         // 对齐提示文案"上下键选择，回车键运行"：过滤结果自动选中第一个，
         // 方向键自此起算（EDIT 持焦时经宿主 TranslateAccelerator 转发）。
@@ -254,27 +290,7 @@ void ListController::RenderItems() {
             continue;
         }
 
-        auto* row = new CListContainerElementUI();
-        row->SetFixedHeight(row_height);
-        row->SetAttribute(_T("inset"), _T("4,0,4,0"));
-        row->SetAttribute(_T("childpadding"), _T("10"));
-        row->SetAttribute(_T("childvalign"), _T("vcenter"));
-
-        auto* icon = new FileIconControl();
-        icon->SetFixedWidth(icon_size);
-        icon->SetFixedHeight(icon_size);
-        icon->SetIconPath(launcher::util::Utf8ToWide(owner_.icon_manager_.ParseItemIconSource(item)));
-        row->Add(icon);
-
-        auto* name = new CLabelUI();
-        name->SetText(launcher::util::Utf8ToWide(item.name).c_str());
-        name->SetTextColor(item.enabled ? 0xFF1A1A1A : 0xFF909090);
-        name->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-        row->Add(name);
-
-        owner_.items_list_->Add(row);
-        owner_.item_ids_.push_back(item.id);
-        owner_.item_group_ids_.push_back(group->id);
+        add_app_row(*group, item, false);
     }
 }
 

@@ -18,6 +18,47 @@ core::LauncherData Data() {
     data.groups.push_back(group);
     return data;
 }
+TEST(LauncherSearch, QuickAccessSeparatesPinsAndRecentAcrossGroupsWithoutReordering) {
+    auto data = Data();
+    auto& items = data.groups[0].items;
+    items[0].last_used_ms = 5;
+    items[1].last_used_ms = 10;
+    items[2].last_used_ms = 10;
+    items[3].last_used_ms = 100;
+    items[3].pinned = true;
+    core::Group other;
+    other.id = "other";
+    other.items = {Item("a", "A"), Item("b", "B")};
+    other.items[0].last_used_ms = 12;
+    other.items[1].pinned = true;
+    data.groups.push_back(other);
+    const auto quick = core::BuildQuickAccess(data, 3);
+    ASSERT_EQ(quick.pinned.size(), 2u);
+    EXPECT_EQ(quick.pinned[0].item_index, 3u);
+    EXPECT_EQ(quick.pinned[1].group_index, 1u);
+    ASSERT_EQ(quick.recent.size(), 3u);
+    EXPECT_EQ(quick.recent[0].group_index, 1u);
+    EXPECT_EQ(quick.recent[1].item_index, 1u);
+    EXPECT_EQ(quick.recent[2].item_index, 2u);
+    EXPECT_EQ(data.groups[0].items[0].id, "wechat");
+    EXPECT_TRUE(core::BuildQuickAccess(data, 0).recent.empty());
+}
+TEST(LauncherSearch, QuickAccessExcludesHiddenDisabledSeparatorsAndUnused) {
+    auto data = Data();
+    auto& items = data.groups[0].items;
+    items[0].enabled = false;
+    items[0].pinned = true;
+    items[1].item_type = "separator";
+    items[1].last_used_ms = 30;
+    auto hidden = data.groups[0];
+    hidden.hidden = true;
+    hidden.items[2].pinned = true;
+    hidden.items[3].last_used_ms = 31;
+    data.groups.push_back(hidden);
+    const auto quick = core::BuildQuickAccess(data);
+    EXPECT_TRUE(quick.recent.empty());
+    EXPECT_TRUE(quick.pinned.empty());
+}
 TEST(LauncherSearch, PinyinAndEnglish) {
     auto data = Data();
     core::LauncherSearch search;

@@ -648,6 +648,19 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
             return 0;
         }
 
+        if (search_mode_) {
+            // 非结果行（标题、提示、命令、空白）不应操作上一个选中项目。
+            const int index = HitTestListIndex(items_list_, client_point);
+            if (index >= 0 && index < static_cast<int>(item_group_ids_.size()) && !item_group_ids_[index].empty()) {
+                SelectItemByIndex(index);
+                ShowItemContextMenu(screen_point);
+            } else {
+                ShowMainContextMenu(screen_point);
+            }
+            bHandled = TRUE;
+            return 0;
+        }
+
         const bool over_item = SelectListRowFromPoint(items_list_, item_ids_, client_point, &selected_item_id_);
         if (over_item) {
             const int index = items_list_ != nullptr ? items_list_->GetCurSel() : -1;

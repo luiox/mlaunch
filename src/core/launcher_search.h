@@ -13,6 +13,12 @@ struct SearchResult {
     std::size_t item_index = 0;
 };
 
+struct QuickAccess {
+    std::vector<SearchResult> pinned, recent;
+};
+
+QuickAccess BuildQuickAccess(const LauncherData& data, std::size_t recent_limit = 10);
+
 class LauncherSearch {
 public:
     const std::vector<SearchResult>& Search(const LauncherData& data, const std::string& query);

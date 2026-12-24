@@ -177,8 +177,8 @@ void AppWindow::ShowGroupContextMenu(const POINT& screen_point) {
 void AppWindow::ShowItemContextMenu(const POINT& screen_point) {
     HMENU menu = CreatePopupMenu();
     HMENU move_menu = nullptr;
-
-    if (IsActiveGroupRecycleBin()) {
+    const auto& source_group = selected_item_group_id_.empty() ? active_group_id_ : selected_item_group_id_;
+    if (backend_.IsRecycleBinId(source_group)) {
         AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemDelete, L"彻底删除");
     } else {
         AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemRunAs, L"以管理员身份运行");
@@ -189,6 +189,10 @@ void AppWindow::ShowItemContextMenu(const POINT& screen_point) {
         AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemAdd, L"添加项目");
         AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemEdit, L"编辑项目");
         const core::LaunchItem* selected_item = FindSelectedItem();
+        if (selected_item && selected_item->item_type != "separator") {
+            AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemTogglePin,
+                        selected_item->pinned ? L"取消固定" : L"固定到常用");
+        }
         const bool item_enabled = selected_item == nullptr || selected_item->enabled;
         AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemToggleEnabled,
                     item_enabled ? L"禁用条目" : L"启用条目");
@@ -196,7 +200,7 @@ void AppWindow::ShowItemContextMenu(const POINT& screen_point) {
 
         move_menu = CreatePopupMenu();
         for (int i = 0; i < static_cast<int>(group_ids_.size()); ++i) {
-            if (group_ids_[i] == active_group_id_) {
+            if (group_ids_[i] == source_group) {
                 continue;
             }
             const core::Group* group = nullptr;
@@ -257,6 +261,7 @@ void AppWindow::ShowMainContextMenu(const POINT& screen_point, bool right_align)
     AppendMenuW(menu, MF_STRING, launcher::constants::command::kMainImportData, L"导入数据");
     AppendMenuW(menu, MF_STRING, launcher::constants::command::kMainExportData, L"导出数据");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, launcher::constants::command::kMainClearRecent, L"清空最近使用…");
     AppendMenuW(menu, MF_STRING, launcher::constants::command::kMainSettings, L"设置");
     AppendMenuW(menu, MF_STRING, launcher::constants::command::kMainExit, L"退出");
 
@@ -355,6 +360,18 @@ void AppWindow::ExecuteMainCommand(UINT command_id) {
         status_.Info("已导出到 " + launcher::util::WideToUtf8(std::filesystem::path(path).filename().wstring()));
         return;
     }
+    case launcher::constants::command::kMainClearRecent: {
+        if (::MessageBoxW(m_hWnd, L"清空所有条目的最近使用记录？项目、固定状态和启动次数将保留。",
+                          L"清空最近使用", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) != IDYES) return;
+        std::string error;
+        if (!backend_.ClearRecent(&error)) {
+            status_.Error("清空最近使用失败：" + error);
+            return;
+        }
+        if (search_mode_) RenderItems();
+        status_.Info("已清空最近使用");
+        return;
+    }
     case launcher::constants::command::kMainSettings:
         OpenSettingsDialog();
         return;
@@ -441,6 +458,20 @@ void AppWindow::ExecuteItemCommand(UINT command_id) {
     }
     if (command_id == launcher::constants::command::kItemEdit) {
         OpenItemDialog(true);
+        return;
+    }
+    if (command_id == launcher::constants::command::kItemTogglePin) {
+        const auto* item = FindSelectedItem();
+        if (!item || item->item_type == "separator") return;
+        const bool pin = !item->pinned;
+        const auto& group = selected_item_group_id_.empty() ? active_group_id_ : selected_item_group_id_;
+        std::string error;
+        if (!backend_.SetItemPinned(group, selected_item_id_, pin, &error)) {
+            status_.Error("更新固定状态失败：" + error);
+            return;
+        }
+        RenderItems();
+        status_.Info(pin ? "已固定到常用，点击放大镜查看" : "已取消固定");
         return;
     }
     if (command_id == launcher::constants::command::kItemToggleEnabled) {
