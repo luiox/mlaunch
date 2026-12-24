@@ -54,6 +54,12 @@ LRESULT CALLBACK LockWindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM l
                 ::OffsetRect(&proposed, current.left - proposed.left, current.top - proposed.top);
                 return TRUE;
             }
+        } else if (message == WM_MOVING && settings.snap_edges && lparam && !::IsZoomed(hwnd)) {
+            auto& proposed = *reinterpret_cast<RECT*>(lparam);
+            const auto monitor = ::MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST);
+            proposed = appui::SnapWindow(proposed, appui::MonitorInfo(monitor).rcWork,
+                                         ::MulDiv(10, appui::QueryWindowDpi(hwnd), 96));
+            return TRUE;
         } else if (message == WM_SIZING && settings.lock_position && lparam) {
             // Allow a size change while keeping the top-left corner fixed.
             RECT current{};
@@ -320,6 +326,7 @@ LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
 
     // 先加载数据与设置，RestoreUiState 才能用设置里的默认分组栏宽度。
     LoadBackendData();
+    ApplyPanelSide();
     status_.SetEnabled(backend_.CurrentSettings().show_notifications);
     RestoreUiState();
     RegisterConfiguredHotkey();
@@ -719,11 +726,13 @@ void AppWindow::ApplySettings(const core::Settings& previous) {
         ResetListDragState();
         if (::GetCapture() == m_hWnd) ::ReleaseCapture();
     }
-    if (next.lock_size && splitter_dragging_) {
+    if ((next.lock_size || previous.groups_on_right != next.groups_on_right) && splitter_dragging_) {
         splitter_dragging_ = false;
         splitter_pending_width_ = -1;
         if (::GetCapture() == m_hWnd) ::ReleaseCapture();
     }
+    CancelGroupHover();
+    if (previous.groups_on_right != next.groups_on_right) ApplyPanelSide();
     if (previous.icon_size != next.icon_size || previous.list_density != next.list_density) {
         const auto selected_id = selected_item_id_;
         const auto selected_group = selected_item_group_id_;

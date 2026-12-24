@@ -210,6 +210,12 @@ private:
 
     bool auto_hide_ = false;
 
+    void ApplyPanelSide();
+    RECT SplitterHitRect();
+    void CancelGroupHover();
+    int HoverGroupAt(POINT pt) const;
+    std::string hover_group_id_;
+    DWORD hover_started_ = 0;
     void UpdateResponsiveLayout();
     void FitToWorkArea();
     int preferred_panel_width_ = 220;

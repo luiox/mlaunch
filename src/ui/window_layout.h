@@ -16,6 +16,17 @@ inline RECT FitWindow(RECT work, int x, int y, int width, int height, bool cente
     return {x, y, x + width, y + height};
 }
 
+// Only translate near an edge. Do not clamp a window that is crossing monitors.
+inline RECT SnapWindow(RECT r, RECT work, int threshold) {
+    const auto offset = [threshold](LONG first, LONG last) {
+        const LONG delta = std::abs(first) <= std::abs(last) ? first : last;
+        return std::abs(delta) <= threshold ? delta : 0L;
+    };
+    const LONG dx = offset(work.left - r.left, work.right - r.right);
+    const LONG dy = offset(work.top - r.top, work.bottom - r.bottom);
+    return {r.left + dx, r.top + dy, r.right + dx, r.bottom + dy};
+}
+
 inline int PanelWidth(int preferred, int client_width) {
     using namespace launcher::constants::layout;
     const int maximum = std::clamp(client_width - kMinItemsPanelWidth - 3,

@@ -18,6 +18,7 @@ using namespace DuiLib;
 namespace {
 
 constexpr int kListDragStartThreshold = 4;
+constexpr UINT_PTR kGroupHoverTimer = 0x4E56;
 
 } // namespace
 
@@ -229,6 +230,43 @@ void AppWindow::HandleFileDrop(HDROP drop_handle) {
     }
 }
 
+void AppWindow::ApplyPanelSide() {
+    auto* body = static_cast<CHorizontalLayoutUI*>(m_pm.FindControl(_T("body_layout")));
+    if (!body || !group_panel_ || !panel_splitter_) return;
+    const bool right = backend_.CurrentSettings().groups_on_right;
+    if (body->GetItemIndex(group_panel_) == (right ? 2 : 0)) return;
+    body->SetItemIndex(group_panel_, right ? 2 : 0);
+    body->SetItemIndex(panel_splitter_, 1);
+    groups_list_->SetAttribute(_T("inset"), right ? _T("1,0,0,0") : _T("0,0,1,0"));
+    m_pm.GetRoot()->NeedUpdate();
+    m_pm.NeedUpdate();
+}
+
+RECT AppWindow::SplitterHitRect() {
+    RECT rc = panel_splitter_->GetPos();
+    // The list to the left of the splitter owns the whole scrollbar hit area.
+    auto* left = backend_.CurrentSettings().groups_on_right ? items_list_ : groups_list_;
+    auto* bar = left ? left->GetVerticalScrollBar() : nullptr;
+    const int padding = m_pm.GetDPIObj()->ScaleInt(3);
+    if (!bar || !bar->IsVisible()) rc.left -= padding;
+    rc.right += padding;
+    return rc;
+}
+
+void AppWindow::CancelGroupHover() {
+    if (hover_group_id_.empty()) return;
+    ::KillTimer(m_hWnd, kGroupHoverTimer);
+    hover_group_id_.clear();
+}
+
+int AppWindow::HoverGroupAt(POINT pt) const {
+    if (search_mode_ || group_rename_active_ || (group_dialog_ && group_dialog_->IsVisible()) ||
+        list_drag_prepared_ || list_dragging_ || splitter_dragging_ || ::GetCapture() ||
+        !::IsWindowEnabled(m_hWnd) || ::GetActiveWindow() != m_hWnd) return -1;
+    const int i = HitTestListIndex(groups_list_, pt);
+    return i >= 0 && i < static_cast<int>(group_ids_.size()) && group_ids_[i] != active_group_id_ ? i : -1;
+}
+
 LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) {
     auto normalize_point = [&](int x, int y) {
         POINT pt{x, y};
@@ -243,6 +281,36 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         }
         return pt;
     };
+
+    if (uMsg == WM_TIMER && wParam == kGroupHoverTimer) {
+        bHandled = TRUE;
+        const int delay = backend_.CurrentSettings().hover_delay_ms;
+        // A queued tick from a previous row must not switch the new row early.
+        if (!hover_group_id_.empty() && ::GetTickCount() - hover_started_ < static_cast<DWORD>(delay)) return 0;
+        POINT pt{};
+        int i = -1;
+        if (delay && ::GetCursorPos(&pt) && ::WindowFromPoint(pt) == m_hWnd && ::ScreenToClient(m_hWnd, &pt))
+            i = HoverGroupAt(pt);
+        const bool select = i >= 0 && group_ids_[i] == hover_group_id_;
+        CancelGroupHover();
+        if (select) SelectGroupByIndex(i);
+        return 0;
+    }
+    if (uMsg == WM_MOUSEMOVE && backend_.CurrentSettings().hover_delay_ms) {
+        const int i = (wParam & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON)) ? -1 :
+            HoverGroupAt({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+        if (i < 0 || hover_group_id_ != group_ids_[i]) {
+            CancelGroupHover();
+            if (i >= 0 && ::SetTimer(m_hWnd, kGroupHoverTimer, backend_.CurrentSettings().hover_delay_ms, nullptr)) {
+                hover_group_id_ = group_ids_[i];
+                hover_started_ = ::GetTickCount();
+            }
+        }
+    } else if (uMsg == WM_MOUSELEAVE || uMsg == WM_MOUSEWHEEL || uMsg == WM_LBUTTONDOWN ||
+               uMsg == WM_RBUTTONDOWN || uMsg == WM_KEYDOWN || uMsg == WM_ACTIVATE || uMsg == WM_SHOWWINDOW ||
+               uMsg == WM_ENTERMENULOOP || uMsg == WM_CANCELMODE || uMsg == WM_DESTROY) {
+        CancelGroupHover();
+    }
 
     if (uMsg == WM_DWMCOMPOSITIONCHANGED) appui::EnableWindowShadow(m_hWnd);
     if (uMsg == WM_SHOWWINDOW && wParam) first_show_pending_ = false;
@@ -349,10 +417,7 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         const DWORD cursor_pos = ::GetMessagePos();
         POINT pt{static_cast<short>(LOWORD(cursor_pos)), static_cast<short>(HIWORD(cursor_pos))};
         ::ScreenToClient(m_hWnd, &pt);
-        RECT rc = panel_splitter_->GetPos();
-        auto* group_bar = groups_list_ ? groups_list_->GetVerticalScrollBar() : nullptr;
-        if (!group_bar || !group_bar->IsVisible()) rc.left -= m_pm.GetDPIObj()->ScaleInt(3);
-        rc.right += m_pm.GetDPIObj()->ScaleInt(3);
+        const RECT rc = SplitterHitRect();
         if (::PtInRect(&rc, pt)) {
             ::SetCursor(::LoadCursorW(nullptr, IDC_SIZEWE));
             bHandled = TRUE;
@@ -393,10 +458,7 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
 
         // 优先命中分隔条，避免与列表拖拽冲突；尺寸锁定时禁用分隔条拖动。
         if (!backend_.CurrentSettings().lock_size && !search_mode_ && panel_splitter_ != nullptr && group_panel_ != nullptr) {
-            RECT rc = panel_splitter_->GetPos();
-            auto* group_bar = groups_list_ ? groups_list_->GetVerticalScrollBar() : nullptr;
-            if (!group_bar || !group_bar->IsVisible()) rc.left -= m_pm.GetDPIObj()->ScaleInt(3);
-            rc.right += m_pm.GetDPIObj()->ScaleInt(3);
+            const RECT rc = SplitterHitRect();
             if (PtInRect(&rc, pt)) {
                 ResetListDragState();
                 splitter_dragging_ = true;
@@ -453,7 +515,8 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
     if (uMsg == WM_MOUSEMOVE && splitter_dragging_ && group_panel_ != nullptr) {
         const int x = static_cast<short>(LOWORD(lParam));
         auto* dpi = m_pm.GetDPIObj();
-        int next_width = splitter_start_width_ + dpi->ScaleIntBack(x - splitter_drag_start_x_);
+        const int delta = dpi->ScaleIntBack(x - splitter_drag_start_x_);
+        int next_width = splitter_start_width_ + (backend_.CurrentSettings().groups_on_right ? -delta : delta);
 
         RECT client{};
         ::GetClientRect(m_hWnd, &client);
