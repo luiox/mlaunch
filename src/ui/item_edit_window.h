@@ -7,16 +7,12 @@
 
 #include "file_icon_control.h"
 #include "launcher_core.h"
+#include "popup_window.h"
 
 class AppWindow;
 
-/**
- * @brief Borderless popup window for creating/editing a launch item.
- *
- * 对齐 VB6 frmEdit：独立无边框窗口，可在任意空白区域拖拽（含拖出主窗范围），
- * Esc 取消、Enter 确认。窗口销毁时自删除（OnFinalMessage）。
- */
-class ItemEditWindow : public DuiLib::WindowImplBase, private DuiLib::ITranslateAccelerator {
+// Title drag, Esc/close to cancel, Enter to confirm. Self-deletes on final message.
+class ItemEditWindow : public appui::PopupWindow, private DuiLib::ITranslateAccelerator {
 public:
     using DoneCallback = std::function<void(bool confirmed,
                                             const std::string& item_id,
@@ -34,7 +30,6 @@ public:
                    const core::LaunchItem* initial,
                    DoneCallback on_done);
 
-    UINT GetClassStyle() const override { return WindowImplBase::GetClassStyle() | CS_DROPSHADOW; }
     LPCTSTR GetWindowClassName() const override { return _T("MLaunchItemEditWindow"); }
     DuiLib::CDuiString GetSkinFile() override { return _T(""); }
     LRESULT TranslateAccelerator(MSG* msg) override;
@@ -49,7 +44,6 @@ public:
 protected:
     void Confirm();
     void RefreshIcon();
-    bool PointOnEditableControl(POINT pt) const;
     /** @brief Tab 焦点轮换：名称 → 别名 → 目标 → 参数 → 起始位置 → 名称。 */
     void CycleInputFocus();
 

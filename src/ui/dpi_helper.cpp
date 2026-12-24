@@ -89,7 +89,7 @@ void PlaceDialog(HWND hwnd, HWND owner, UINT dpi, int width, int height, const R
         : ::MonitorFromWindow(owner ? owner : hwnd, MONITOR_DEFAULTTONEAREST);
     const RECT work = MonitorInfo(monitor).rcWork;
     RECT anchor{};
-    if (!owner || !::GetWindowRect(owner, &anchor)) anchor = work;
+    if (!owner || ::IsIconic(owner) || !::GetWindowRect(owner, &anchor)) anchor = work;
     width = ::MulDiv(width, dpi, 96);
     height = ::MulDiv(height, dpi, 96);
     const int x = suggested ? suggested->left : anchor.left + (anchor.right - anchor.left - width) / 2;

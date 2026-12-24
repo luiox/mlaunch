@@ -7,21 +7,16 @@
 #include <vector>
 
 #include "launcher_core.h"
+#include "popup_window.h"
 #include "ui_controls.h"
 
-/**
- * @brief Borderless popup window editing launcher settings (MVP).
- *
- * 对齐 ItemEditWindow 的弹出窗模式：Esc 取消、Enter 确认、任意空白拖拽。
- * 字段：热键、执行后最小化、默认窗口宽高、分组栏宽度。
- */
-class SettingsWindow : public DuiLib::WindowImplBase, private DuiLib::ITranslateAccelerator {
+// Title drag, Esc/close to cancel, Enter to confirm. Self-deletes on final message.
+class SettingsWindow : public appui::PopupWindow, private DuiLib::ITranslateAccelerator {
 public:
     using DoneCallback = std::function<void(bool confirmed, const core::Settings& settings)>;
 
     SettingsWindow(const core::Settings& initial, DoneCallback on_done);
 
-    UINT GetClassStyle() const override { return WindowImplBase::GetClassStyle() | CS_DROPSHADOW; }
     LPCTSTR GetWindowClassName() const override { return _T("MLaunchSettingsWindow"); }
     DuiLib::CDuiString GetSkinFile() override { return _T(""); }
     void OnFinalMessage(HWND hWnd) override;
@@ -34,9 +29,8 @@ public:
 
 protected:
     void Confirm();
-    /** @brief 切换左侧导航分页（0 行为 / 1 启动 / 2 窗口 / 3 备份 / 4 外观 / 5 搜索）。 */
+    /** @brief 切换顶部导航分页（0 行为 / 1 启动 / 2 窗口 / 3 备份 / 4 外观 / 5 搜索）。 */
     void SelectPage(int index);
-    bool PointOnEditableControl(POINT pt) const;
     /** @brief Tab 轮换：当前页内轮换可编辑输入框，包含悬停延迟。 */
     void CycleInputFocus();
     /** @brief 热键捕获：点击输入框进入，录制下一个组合键。 */
@@ -51,6 +45,7 @@ private:
 private:
     DoneCallback on_done_;
     core::Settings draft_;
+    DWORD accent_ = 0;
     int focus_index_ = 0;
     int current_page_ = 0;
     std::vector<appui::ButtonUI*> nav_buttons_;

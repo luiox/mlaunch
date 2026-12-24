@@ -109,8 +109,8 @@ void CheckBoxUI::PaintStatusImage(DuiLib::UIRender* pRender) {
     const int cy = (m_rcItem.top + m_rcItem.bottom) / 2;
     const DuiLib::CDuiRect box{m_rcItem.left, cy - box_size / 2, m_rcItem.left + box_size, cy + box_size / 2};
     const bool hot = IsHotState() || IsPushedState();
-    pRender->DrawColor(box, DuiLib::CDuiSize(0, 0), checked_ ? 0xFF1A73E8 : 0xFFFFFFFF);
-    pRender->DrawRect(box, border, checked_ ? 0xFF1A73E8 : (hot ? 0xFF8A8A8A : 0xFFB8B8B8));
+    pRender->DrawColor(box, DuiLib::CDuiSize(0, 0), checked_ ? accent_ : 0xFFFFFFFF);
+    pRender->DrawRect(box, border, checked_ ? accent_ : (hot ? 0xFF8A8A8A : 0xFFB8B8B8));
     if (checked_) {
         // 白色对勾（两段线，短撇 + 长捺），端点为 14 基准盒内的比例坐标。
         pRender->DrawLine(box.left + box_size * 3 / 14, box.top + box_size * 8 / 14,

@@ -19,9 +19,6 @@ using namespace DuiLib;
 
 namespace {
 
-constexpr int kWindowWidth = 580;
-constexpr int kWindowHeight = 400;
-
 std::string TrimCopy(const std::string& value) {
     auto out = value;
     out.erase(out.begin(), std::find_if(out.begin(), out.end(), [](unsigned char ch) { return !std::isspace(ch); }));
@@ -29,11 +26,6 @@ std::string TrimCopy(const std::string& value) {
         out.pop_back();
     }
     return out;
-}
-
-CButtonUI* MakeTextButton(LPCTSTR name, LPCTSTR text, int width = 0) {
-    // 统一走 appui 工厂（CButtonUI 无状态色属性，必须用 appui::ButtonUI 自绘）。
-    return appui::MakeTextButton(name, text, width);
 }
 
 CEditUI* MakeInput(LPCTSTR name) {
@@ -60,7 +52,7 @@ CLabelUI* MakeHint(LPCTSTR text) {
     auto* hint = new CLabelUI();
     hint->SetText(text);
     hint->SetFixedHeight(21);
-    hint->SetTextColor(0xFF808080);
+    hint->SetTextColor(0xFF586575);
     hint->SetFont(1);
     hint->SetTextStyle(DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
     return hint;
@@ -171,54 +163,38 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     appui::SetPaintManagerDpi(m_pm, appui::QueryWindowDpi(m_hWnd));
     appui::SetInterfaceFont(m_pm, draft_.font_size);
 
-    // 对齐 VB6 原版设置窗：左侧灰底分类导航（选中项白底），右侧为该分类的配置页。
-    auto* root = new appui::FramedLayout<CHorizontalLayoutUI>();
-    root->SetAttribute(_T("bkcolor"), _T("0xFFFFFFFF"));
-    root->SetAttribute(_T("childpadding"), _T("0"));
-    root->EnableScrollBar(false, true);
-    appui::StyleScrollbars(root);
-
-    auto* nav = new CVerticalLayoutUI();
-    nav->SetName(_T("settings_nav"));
-    nav->SetFixedWidth(120);
+    auto* root = BuildFrame(draft_.theme);
     const auto& colors = appui::Colors(draft_.theme);
-    nav->SetBkColor(colors.panel);
-    nav->SetAttribute(_T("childpadding"), _T("0"));
-    nav->EnableScrollBar(true, false);
-    appui::StyleScrollbars(nav, colors.panel);
-
+    accent_ = colors.accent;
+    // Six short tabs fit even the narrow layout without sacrificing form width.
+    auto* nav = new CHorizontalLayoutUI();
+    nav->SetName(_T("settings_nav"));
+    nav->SetFixedHeight(34);
+    nav->SetBkColor(0xFFF6F7F9);
     auto make_nav_button = [&](LPCTSTR name, LPCTSTR text) {
         auto* button = new appui::ButtonUI();
         button->SetName(name);
         button->SetText(text);
-        button->SetFixedHeight(36);
-        // 选中态走粘滞 active，配色对齐主窗分组列表：选中 D2D2D2、悬停 DCDCDC，
-        // 与导航灰底 E6E6E6 同一灰阶体系（同 GroupListUI 的条目配色）。
-        button->SetStateColors(0, colors.group_hot, colors.group_selected);
-        button->SetTextColor(0xFF1A1A1A);
-        button->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        button->SetAttribute(_T("textpadding"), _T("8,0,2,0"));
-        button->SetAttribute(_T("bordercolor"), _T("0x00000000"));
-        button->SetAttribute(_T("bordersize"), _T("0"));
+        button->SetStateColors(0, colors.item_hot, 0xFFFFFFFF);
+        button->SetTextColor(0xFF485465);
+        button->SetTextStyle(DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         nav->Add(button);
         return button;
     };
-
     auto* content = new CVerticalLayoutUI();
     content->SetName(_T("settings_content"));
-    content->SetAttribute(_T("bkcolor"), _T("0xFFFFFFFF"));
-    content->SetAttribute(_T("inset"), _T("18,16,18,12"));
-    content->SetAttribute(_T("childpadding"), _T("6"));
+    content->SetAttribute(_T("inset"), _T("14,10,10,8"));
 
     // —— 分页内容工厂 ——
     auto make_check_row = [&](CVerticalLayoutUI* page, LPCTSTR name, LPCTSTR text, bool checked) -> appui::CheckBoxUI* {
         auto* row = new CHorizontalLayoutUI();
-        row->SetFixedHeight(24);
+        row->SetFixedHeight(26);
         row->SetAttribute(_T("childpadding"), _T("4"));
         auto* box = new appui::CheckBoxUI();
         box->SetName(name);
         box->SetText(text);
-        box->SetFixedHeight(24);
+        box->SetFixedHeight(26);
+        box->SetAccent(colors.accent);
         box->SetChecked(checked);
         row->Add(box);
         page->Add(row);
@@ -228,7 +204,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
         auto* row = new CHorizontalLayoutUI();
         row->SetFixedHeight(26);
         row->SetAttribute(_T("childpadding"), _T("4"));
-        row->Add(MakeFieldLabel(label_text, 140));
+        row->Add(MakeFieldLabel(label_text, 132));
         input = MakeInput(name);
         input->SetFixedWidth(70);
         input->SetNumberOnly(true);
@@ -238,6 +214,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 
     // —— 行为页 ——
     auto* page_behavior = new CVerticalLayoutUI();
+    page_behavior->SetName(_T("settings_behavior"));
     page_behavior->EnableScrollBar(true, false);
     appui::StyleScrollbars(page_behavior);
     content->Add(page_behavior);
@@ -260,6 +237,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     auto* page_startup = new CVerticalLayoutUI();
     page_startup->EnableScrollBar(true, false);
     appui::StyleScrollbars(page_startup);
+    page_startup->SetChildPadding(6);
     page_startup->SetVisible(false);
     content->Add(page_startup);
     autorun_check_ = make_check_row(page_startup, _T("settings_autorun_check"), _T("开机自动启动"), draft_.autorun);
@@ -268,12 +246,13 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
         auto* hotkey_row = new CHorizontalLayoutUI();
         hotkey_row->SetFixedHeight(26);
         hotkey_row->SetAttribute(_T("childpadding"), _T("4"));
-        hotkey_row->Add(MakeFieldLabel(_T("全局热键"), 140));
+        hotkey_row->Add(MakeFieldLabel(_T("全局热键"), 100));
         hotkey_input_ = MakeInput(_T("settings_hotkey_input"));
         hotkey_input_->SetReadOnly(true);
         hotkey_row->Add(hotkey_input_);
         page_startup->Add(hotkey_row);
-        page_startup->Add(MakeHint(_T("点击后按组合键，留空禁用。")));
+        page_startup->Add(MakeHint(_T("点击输入框后按组合键，例如 Alt+1。")));
+        page_startup->Add(MakeHint(_T("按 Esc 取消录制，确定后启用新热键。")));
     }
 
     // —— 窗口页 ——
@@ -287,7 +266,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
         auto* row = new CHorizontalLayoutUI();
         row->SetFixedHeight(26);
         row->SetAttribute(_T("childpadding"), _T("4"));
-        row->Add(MakeFieldLabel(_T("默认宽高"), 140));
+        row->Add(MakeFieldLabel(_T("默认宽高"), 112));
         width_input_ = MakeInput(_T("settings_width_input"));
         width_input_->SetFixedWidth(60);
         width_input_->SetNumberOnly(true);
@@ -317,7 +296,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
             button->SetName(names[i]);
             button->SetText(texts[i]);
             button->SetFixedHeight(28);
-            button->SetStateColors(0xFFE6E6E6, 0xFFD5D5D5, 0xFF9CC4F3);
+            button->SetStateColors(0xFFE6E6E6, 0xFFD5D5D5, draft_.theme ? colors.group_selected : 0xFFCEE3FF);
             button->SetTextColor(0xFF1A1A1A);
             button->SetTextStyle(DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             button->SetActive(static_cast<int>(i) == selected);
@@ -342,11 +321,13 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     auto* page_backup = new CVerticalLayoutUI();
     page_backup->EnableScrollBar(true, false);
     appui::StyleScrollbars(page_backup);
+    page_backup->SetChildPadding(8);
     page_backup->SetVisible(false);
     content->Add(page_backup);
     make_num_row(page_backup, _T("滚动快照保留份数"), backup_rolling_input_, _T("settings_rolling_input"));
     make_num_row(page_backup, _T("每日快照保留天数"), backup_daily_input_, _T("settings_daily_input"));
     page_backup->Add(MakeHint(_T("滚动 2–20 份，每日 3–90 天。")));
+    page_backup->Add(MakeHint(_T("换电脑前，请从主菜单导出数据。")));
 
     // 原有四个分页索引保持不变，新分页追加在后面。
     auto* page_appearance = new CVerticalLayoutUI();
@@ -393,16 +374,9 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
                  {_T("settings_search_engine_0"), _T("settings_search_engine_1"), _T("settings_search_engine_2")},
                  {_T("百度"), _T("必应"), _T("谷歌")}, search_engine_buttons_, draft_.search_engine);
 
-    auto* actions = new CHorizontalLayoutUI();
-    actions->SetFixedHeight(30);
-    actions->SetAttribute(_T("childpadding"), _T("8"));
-    actions->SetAttribute(_T("childalign"), _T("right"));
-    actions->Add(MakeTextButton(_T("settings_ok"), _T("确定"), 88));
-    actions->Add(MakeTextButton(_T("settings_cancel"), _T("取消"), 88));
-    content->Add(actions);
-
     root->Add(nav);
     root->Add(content);
+    root->Add(appui::MakeDialogActions(_T("settings_ok"), _T("settings_cancel"), draft_.theme));
 
     nav_buttons_ = {make_nav_button(_T("settings_nav_0"), _T("行为")),
                     make_nav_button(_T("settings_nav_1"), _T("启动")),
@@ -411,9 +385,9 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
                     make_nav_button(_T("settings_nav_4"), _T("外观")),
                     make_nav_button(_T("settings_nav_5"), _T("搜索"))};
     pages_ = {page_behavior, page_startup, page_window, page_backup, page_appearance, page_search};
-    nav_buttons_[0]->SetActive(true);
-
     m_pm.AttachDialog(root);
+    current_page_ = -1;
+    SelectPage(0);
     m_pm.AddNotifier(this);
     m_pm.AddTranslateAccelerator(this);
 
@@ -430,35 +404,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 }
 
 void SettingsWindow::CreateAndShow(HWND owner_hwnd) {
-    RECT owner_rect{};
-    ::GetWindowRect(owner_hwnd, &owner_rect);
-    Create(owner_hwnd, _T("MLaunchSettings"), WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOOLWINDOW,
-           owner_rect.left, owner_rect.top, kWindowWidth, kWindowHeight);
-    if (!m_hWnd) return;
-    const UINT dpi = appui::QueryWindowDpi(owner_hwnd ? owner_hwnd : m_hWnd);
-    appui::SetPaintManagerDpi(m_pm, dpi);
-    appui::PlaceDialog(m_hWnd, owner_hwnd, dpi, kWindowWidth, kWindowHeight);
-    ::ShowWindow(m_hWnd, SW_SHOW);
-    ::SetForegroundWindow(m_hWnd);
-}
-
-bool SettingsWindow::PointOnEditableControl(POINT pt) const {
-    CControlUI* control = m_pm.FindControl(pt);
-    if (control == nullptr) {
-        return false;
-    }
-    const CDuiString name = control->GetName();
-    if (name == _T("settings_hotkey_input") || name == _T("settings_width_input") ||
-        name == _T("settings_height_input") || name == _T("settings_panel_input") ||
-        name == _T("settings_rolling_input") || name == _T("settings_daily_input") ||
-        name == _T("settings_hover_delay_input") ||
-        _tcsstr(name, _T("_check")) != nullptr) {
-        return true;
-    }
-    // fork 的 GetInterface 按 DUI_CTR_BUTTON="Button" 匹配，查 "ButtonUI" 永远为空，
-    // 会让按钮单击落进拖动分支（Enter/Esc 掩盖了这条路径）。
-    return control->GetInterface(_T("Button")) != nullptr ||
-           control->GetInterface(DUI_CTR_SCROLLBAR) != nullptr;
+    ShowPopup(owner_hwnd, _T("设置"), 454);
 }
 
 void SettingsWindow::StartHotkeyCapture() {
@@ -484,16 +430,28 @@ void SettingsWindow::SelectPage(int index) {
     if (index < 0 || static_cast<std::size_t>(index) >= pages_.size() || index == current_page_) {
         return;
     }
+    if (current_page_ >= 0) m_pm.SetFocus(nullptr);
     current_page_ = index;
     for (std::size_t i = 0; i < pages_.size(); ++i) {
         pages_[i]->SetVisible(static_cast<int>(i) == index);
-        nav_buttons_[i]->SetActive(static_cast<int>(i) == index);
+        const bool current = static_cast<int>(i) == index;
+        auto* button = nav_buttons_[i];
+        button->SetActive(current);
+        button->SetTextColor(current ? accent_ : 0xFF485465);
+        button->SetBorderColor(accent_);
+        button->SetAttribute(_T("bordersize"), current ? _T("0,0,0,2") : _T("0,0,0,0"));
     }
+    if (m_pm.GetRoot()) m_pm.GetRoot()->NeedUpdate();
     m_pm.NeedUpdate();
 }
 
 void SettingsWindow::Confirm() {
     bool ok = false;
+    auto reveal = [&](int page, CEditUI* input) {
+        SelectPage(page);
+        ::UpdateWindow(m_hWnd);
+        appui::RevealControl(pages_[page], input);
+    };
 
     // 捕获未完成就点确定：放弃录制，恢复原文本。
     if (capturing_) {
@@ -523,9 +481,7 @@ void SettingsWindow::Confirm() {
     next.command_mode = command_mode_check_->IsChecked();
     const int hover_delay = ParseIntText(hover_delay_input_->GetText(), &ok);
     if (!ok || (hover_delay != 0 && (hover_delay < 100 || hover_delay > 1500))) {
-        SelectPage(0);
-        ::UpdateWindow(m_hWnd);
-        appui::RevealControl(pages_[0], hover_delay_input_);
+        reveal(0, hover_delay_input_);
         ::MessageBoxW(m_hWnd, L"悬停延迟需为 0（关闭）或 100–1500 毫秒的整数", L"设置", MB_ICONWARNING);
         return;
     }
@@ -533,26 +489,31 @@ void SettingsWindow::Confirm() {
 
     const int width = ParseIntText(width_input_->GetText(), &ok);
     if (!ok || width < 320 || width > 3840) {
+        reveal(2, width_input_);
         ::MessageBoxW(m_hWnd, L"默认宽度需为 320-3840 的整数", L"设置", MB_ICONWARNING);
         return;
     }
     const int height = ParseIntText(height_input_->GetText(), &ok);
     if (!ok || height < 220 || height > 2160) {
+        reveal(2, height_input_);
         ::MessageBoxW(m_hWnd, L"默认高度需为 220-2160 的整数", L"设置", MB_ICONWARNING);
         return;
     }
     const int panel = ParseIntText(panel_input_->GetText(), &ok);
     if (!ok || panel < 80 || panel > 600) {
+        reveal(2, panel_input_);
         ::MessageBoxW(m_hWnd, L"分组栏宽度需为 80-600 的整数", L"设置", MB_ICONWARNING);
         return;
     }
     const int rolling = ParseIntText(backup_rolling_input_->GetText(), &ok);
     if (!ok || rolling < 2 || rolling > 20) {
+        reveal(3, backup_rolling_input_);
         ::MessageBoxW(m_hWnd, L"滚动快照份数需为 2-20 的整数", L"设置", MB_ICONWARNING);
         return;
     }
     const int daily = ParseIntText(backup_daily_input_->GetText(), &ok);
     if (!ok || daily < 3 || daily > 90) {
+        reveal(3, backup_daily_input_);
         ::MessageBoxW(m_hWnd, L"每日快照天数需为 3-90 的整数", L"设置", MB_ICONWARNING);
         return;
     }
@@ -583,12 +544,11 @@ void SettingsWindow::CycleInputFocus() {
     // Tab 只在当前页内轮换（其余页的输入框不可见，聚焦会落到空处）。
     constexpr int count = static_cast<int>(sizeof(order) / sizeof(order[0]));
     for (int step = 0; step < count; ++step) {
-        focus_index_ = (focus_index_ + 1) % count;
+        focus_index_ = (focus_index_ + ((::GetKeyState(VK_SHIFT) & 0x8000) ? count - 1 : 1)) % count;
         if (order[focus_index_].page != current_page_) {
             continue;
         }
         appui::RevealControl(pages_[current_page_], order[focus_index_].input);
-        appui::RevealControl(static_cast<CContainerUI*>(m_pm.GetRoot()), order[focus_index_].input);
         if (order[focus_index_].input == hotkey_input_) {
             StartHotkeyCapture();
             return;
@@ -603,22 +563,6 @@ void SettingsWindow::CycleInputFocus() {
 }
 
 LRESULT SettingsWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) {
-    if (uMsg == WM_SIZE && wParam != SIZE_MINIMIZED && m_pm.GetRoot()) {
-        // 最小逻辑宽度下也要让确定/取消留在视口内。DuiLib 的 minwidth 会参与
-        // 固定列分配，宽屏须清零，才能让右列填满剩余宽度。
-        const int width = m_pm.GetDPIObj()->ScaleIntBack(LOWORD(lParam));
-        const int nav_width = width < 480 ? 76 : 120;
-        m_pm.FindControl(_T("settings_nav"))->SetFixedWidth(nav_width);
-        m_pm.FindControl(_T("settings_content"))->SetMinWidth(width < nav_width + 310 ? 310 : 0);
-    }
-    if (uMsg == WM_DPICHANGED && lParam && LOWORD(wParam)) {
-        const UINT dpi = LOWORD(wParam);
-        appui::SetPaintManagerDpi(m_pm, dpi);
-        appui::PlaceDialog(m_hWnd, nullptr, dpi, kWindowWidth, kWindowHeight,
-                           reinterpret_cast<const RECT*>(lParam));
-        bHandled = TRUE;
-        return 0;
-    }
     if (uMsg == appui::kCycleFocusMsg) {
         CycleInputFocus();
         bHandled = TRUE;
@@ -692,18 +636,11 @@ LRESULT SettingsWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lPa
                 bHandled = TRUE;
                 return 0;
             }
-            // 点到别处：取消捕获后继续默认处理（可编辑聚焦 / 空白拖拽）。
-        }
-        if (!PointOnEditableControl(pt)) {
-            ::ReleaseCapture();
-            ::PostMessage(m_hWnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
-            bHandled = TRUE;
-            return 0;
+            // 点到别处：取消捕获后继续处理控件点击。
         }
     }
 
-    bHandled = FALSE;
-    return 0;
+    return PopupWindow::HandleCustomMessage(uMsg, wParam, lParam, bHandled);
 }
 
 void SettingsWindow::Notify(TNotifyUI& msg) {
@@ -777,7 +714,7 @@ void SettingsWindow::Notify(TNotifyUI& msg) {
             Confirm();
             return;
         }
-        if (name == _T("settings_cancel")) {
+        if (name == _T("popup_close") || name == _T("settings_cancel")) {
             Close();
             return;
         }
@@ -800,7 +737,7 @@ LRESULT SettingsWindow::TranslateAccelerator(MSG* msg) {
     }
     if (msg->wParam == VK_TAB) {
         if (capturing_) CancelHotkeyCapture();
-        else if (current_page_ != 0) CycleInputFocus();
+        else if (current_page_ <= 3) CycleInputFocus();
         else return S_FALSE;
         return S_OK;
     }

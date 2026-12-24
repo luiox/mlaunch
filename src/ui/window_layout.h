@@ -27,6 +27,12 @@ inline RECT SnapWindow(RECT r, RECT work, int threshold) {
     return {r.left + dx, r.top + dy, r.right + dx, r.bottom + dy};
 }
 
+// Use the owner's logical width, not the physical width of its monitor. The
+// two forms share a compact minimum, and PlaceDialog still clips to rcWork.
+inline int PopupWidth(int owner_width) {
+    return owner_width > 0 ? std::clamp(owner_width, 320, 432) : 432;
+}
+
 inline int PanelWidth(int preferred, int client_width) {
     using namespace launcher::constants::layout;
     const int maximum = std::clamp(client_width - kMinItemsPanelWidth - 3,

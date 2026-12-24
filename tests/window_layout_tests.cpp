@@ -47,3 +47,18 @@ TEST(WindowLayout, SnapUsesNearestWorkAreaEdgeAndPreservesSize) {
     EXPECT_EQ(-209, r.left);
     EXPECT_EQ(220, r.top);
 }
+
+TEST(WindowLayout, PopupTracksNarrowOwnerAndFitsWorkArea) {
+    EXPECT_EQ(355, appui::PopupWidth(355)); // 710 physical pixels at 200%
+    EXPECT_EQ(320, appui::PopupWidth(270));
+    EXPECT_EQ(432, appui::PopupWidth(1040));
+    EXPECT_EQ(432, appui::PopupWidth(0));
+    const RECT work{-800, 48, -200, 528};
+    for (int dpi : {96, 120, 144, 192, 240}) {
+        const auto r = appui::FitWindow(work, -860, 200, 355 * dpi / 96, 440 * dpi / 96);
+        EXPECT_GE(r.left, work.left);
+        EXPECT_GE(r.top, work.top);
+        EXPECT_LE(r.right, work.right);
+        EXPECT_LE(r.bottom, work.bottom);
+    }
+}

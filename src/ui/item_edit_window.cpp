@@ -18,8 +18,6 @@ using namespace DuiLib;
 
 namespace {
 
-constexpr int kWindowWidth = 400;
-constexpr int kWindowHeight = 336;
 constexpr UINT kFocusEditMsg = WM_APP + 0x1A;
 
 std::string TrimCopy(const std::string& value) {
@@ -89,114 +87,73 @@ LRESULT ItemEditWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     appui::SetPaintManagerDpi(m_pm, appui::QueryWindowDpi(m_hWnd));
     appui::SetInterfaceFont(m_pm, owner_.backend().CurrentSettings().font_size);
 
-    auto* root = new appui::FramedLayout<CVerticalLayoutUI>();
-    root->SetAttribute(_T("bkcolor"), _T("0xFFFFFFFF"));
-    root->SetAttribute(_T("inset"), _T("14,12,14,12"));
-    root->SetAttribute(_T("childpadding"), _T("8"));
-
-    // 只有表单滚动，底部操作始终可见。
+    const int theme = owner_.backend().CurrentSettings().theme;
+    auto* root = BuildFrame(theme);
     form_ = new CVerticalLayoutUI();
+    form_->SetName(_T("item_form"));
+    form_->SetAttribute(_T("inset"), _T("12,12,12,8"));
     form_->EnableScrollBar(true, true);
     appui::StyleScrollbars(form_);
     form_->SetChildPadding(8);
     root->Add(form_);
 
-    // 顶部：左列 名称输入，右列 图标预览 + 图标按钮
-    auto* top_row = new CHorizontalLayoutUI();
-    top_row->SetFixedHeight(78);
-    top_row->SetMinWidth(320);
-    top_row->SetAttribute(_T("childpadding"), _T("8"));
-
-    auto* left_col = new CVerticalLayoutUI();
-    left_col->SetAttribute(_T("childvalign"), _T("center"));
-    auto* name_row = new CHorizontalLayoutUI();
-    name_row->SetFixedHeight(26);
-    name_row->Add(MakeFieldLabel(_T("名称")));
-    name_input_ = MakeInput(_T("item_dialog_name_input"));
-    name_row->Add(name_input_);
-    left_col->Add(name_row);
-    auto* alias_row = new CHorizontalLayoutUI();
-    alias_row->SetFixedHeight(26);
-    alias_row->Add(MakeFieldLabel(_T("别名")));
-    alias_input_ = MakeInput(_T("item_dialog_alias_input"));
-    alias_row->Add(alias_input_);
-    left_col->Add(alias_row);
-    top_row->Add(left_col);
-
-    auto* right_col = new CVerticalLayoutUI();
-    right_col->SetFixedWidth(owner_.backend().CurrentSettings().font_size == 16 ? 144 : 124);
-    right_col->SetAttribute(_T("childpadding"), _T("4"));
-    right_col->SetAttribute(_T("childalign"), _T("center"));
-    icon_preview_ = new FileIconControl();
-    icon_preview_->SetName(_T("item_dialog_icon_preview"));
-    icon_preview_->SetFixedWidth(48);
-    icon_preview_->SetFixedHeight(48);
-    right_col->Add(icon_preview_);
-    auto* icon_btn_row = new CHorizontalLayoutUI();
-    icon_btn_row->SetFixedHeight(26);
-    icon_btn_row->SetAttribute(_T("childpadding"), _T("4"));
-    icon_btn_row->Add(MakeTextButton(_T("item_dialog_icon_default"), _T("默认图标")));
-    icon_btn_row->Add(MakeTextButton(_T("item_dialog_icon_change"), _T("修改图标")));
-    right_col->Add(icon_btn_row);
-    top_row->Add(right_col);
-    form_->Add(top_row);
+    // Keep the full input width even when editing over a narrow launcher.
+    auto add_field = [&](LPCTSTR label, LPCTSTR id) {
+        auto* row = new CHorizontalLayoutUI();
+        row->SetFixedHeight(26);
+        row->SetChildPadding(4);
+        row->Add(MakeFieldLabel(label));
+        auto* input = MakeInput(id);
+        row->Add(input);
+        form_->Add(row);
+        return input;
+    };
+    name_input_ = add_field(_T("名称"), _T("item_dialog_name_input"));
+    alias_input_ = add_field(_T("别名"), _T("item_dialog_alias_input"));
 
     // 目标行
     auto* target_row = new CHorizontalLayoutUI();
-    target_row->SetMinWidth(320);
     target_row->SetFixedHeight(26);
     target_row->SetAttribute(_T("childpadding"), _T("4"));
     target_row->Add(MakeFieldLabel(_T("目标")));
     target_input_ = MakeInput(_T("item_dialog_target_input"));
     target_row->Add(target_input_);
-    target_row->Add(MakeTextButton(_T("item_dialog_browse"), _T("..."), 30));
+    target_row->Add(MakeTextButton(_T("item_dialog_browse"), _T("浏览"), 52));
     form_->Add(target_row);
 
-    // 参数行
-    auto* args_row = new CHorizontalLayoutUI();
-    args_row->SetMinWidth(320);
-    args_row->SetFixedHeight(26);
-    args_row->SetAttribute(_T("childpadding"), _T("4"));
-    args_row->Add(MakeFieldLabel(_T("参数")));
-    args_input_ = MakeInput(_T("item_dialog_args_input"));
-    args_row->Add(args_input_);
-    form_->Add(args_row);
+    args_input_ = add_field(_T("参数"), _T("item_dialog_args_input"));
 
     // 起始位置（工作目录）行；留空 = 不指定
     auto* workdir_row = new CHorizontalLayoutUI();
-    workdir_row->SetMinWidth(320);
     workdir_row->SetFixedHeight(26);
     workdir_row->SetAttribute(_T("childpadding"), _T("4"));
     workdir_row->Add(MakeFieldLabel(_T("起始位置")));
     workdir_input_ = MakeInput(_T("item_dialog_workdir_input"));
     workdir_row->Add(workdir_input_);
-    workdir_row->Add(MakeTextButton(_T("item_dialog_workdir_browse"), _T("..."), 30));
+    workdir_row->Add(MakeTextButton(_T("item_dialog_workdir_browse"), _T("浏览"), 52));
     form_->Add(workdir_row);
 
-    // 灰字提示
-    auto* hint1 = new CLabelUI();
-    hint1->SetText(_T("目标可以指向文件、文件夹、网址。支持相对路径与环境变量。"));
-    hint1->SetFixedHeight(20);
-    hint1->SetTextColor(0xFF808080);
-    hint1->SetFont(1);
-    hint1->SetTextStyle(DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
-    form_->Add(hint1);
-    auto* hint2 = new CLabelUI();
-    hint2->SetText(_T("%rp%/%pr%: 程序目录    %rr%/%cr%: 所在盘根目录"));
-    hint2->SetFixedHeight(20);
-    hint2->SetTextColor(0xFF808080);
-    hint2->SetFont(1);
-    hint2->SetTextStyle(DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
-    form_->Add(hint2);
-
-    // 底部按钮
-    auto* actions = new CHorizontalLayoutUI();
-    actions->SetFixedHeight(30);
-    actions->SetAttribute(_T("childpadding"), _T("8"));
-    actions->SetAttribute(_T("childalign"), _T("right"));
-    actions->Add(MakeTextButton(_T("item_dialog_ok"), _T("确定"), 88));
-    actions->Add(MakeTextButton(_T("item_dialog_cancel"), _T("取消"), 88));
-    root->Add(actions);
+    auto* icons = new CHorizontalLayoutUI();
+    icons->SetFixedHeight(36);
+    icons->SetChildPadding(4);
+    icons->SetAttribute(_T("childvalign"), _T("vcenter"));
+    icons->Add(MakeFieldLabel(_T("图标")));
+    icon_preview_ = new FileIconControl();
+    icon_preview_->SetName(_T("item_dialog_icon_preview"));
+    icon_preview_->SetFixedWidth(32);
+    icon_preview_->SetFixedHeight(32);
+    icons->Add(icon_preview_);
+    icons->Add(MakeTextButton(_T("item_dialog_icon_default"), _T("默认图标")));
+    icons->Add(MakeTextButton(_T("item_dialog_icon_change"), _T("修改图标")));
+    form_->Add(icons);
+    auto* hint = new CLabelUI();
+    hint->SetText(_T("%rp% 程序目录    %cr% 所在盘根目录"));
+    hint->SetFixedHeight(21);
+    hint->SetFont(1);
+    hint->SetTextColor(0xFF586575);
+    hint->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    form_->Add(hint);
+    root->Add(appui::MakeDialogActions(_T("item_dialog_ok"), _T("item_dialog_cancel"), theme));
 
     m_pm.AttachDialog(root);
     m_pm.AddNotifier(this);
@@ -214,17 +171,7 @@ LRESULT ItemEditWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 }
 
 void ItemEditWindow::CreateAndShow(HWND owner_hwnd) {
-    RECT owner_rect{};
-    ::GetWindowRect(owner_hwnd, &owner_rect);
-    Create(owner_hwnd, _T("MLaunchItemEdit"), WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOOLWINDOW,
-           owner_rect.left, owner_rect.top, kWindowWidth, kWindowHeight);
-    if (!m_hWnd) return;
-    const UINT dpi = appui::QueryWindowDpi(owner_hwnd ? owner_hwnd : m_hWnd);
-    appui::SetPaintManagerDpi(m_pm, dpi);
-    appui::PlaceDialog(m_hWnd, owner_hwnd, dpi, kWindowWidth, kWindowHeight);
-    ::ShowWindow(m_hWnd, SW_SHOW);
-    ::SetForegroundWindow(m_hWnd);
-    ::UpdateWindow(m_hWnd);
+    ShowPopup(owner_hwnd, edit_mode_ ? _T("编辑项目") : _T("新建项目"), 354);
 }
 
 void ItemEditWindow::RefreshIcon() {
@@ -237,24 +184,6 @@ void ItemEditWindow::RefreshIcon() {
     probe.icon_location = icon_location_;
     icon_preview_->SetIconPath(launcher::util::Utf8ToWide(owner_.IconSourceForItem(probe)));
     m_pm.NeedUpdate();
-}
-
-bool ItemEditWindow::PointOnEditableControl(POINT pt) const {
-    CControlUI* control = m_pm.FindControl(pt);
-    if (control == nullptr) {
-        return false;
-    }
-    const CDuiString name = control->GetName();
-    if (name == _T("item_dialog_name_input") || name == _T("item_dialog_alias_input") ||
-        name == _T("item_dialog_target_input") ||
-        name == _T("item_dialog_args_input") || name == _T("item_dialog_workdir_input") ||
-        name == _T("item_dialog_icon_preview")) {
-        return true;
-    }
-    // fork 的 GetInterface 按 DUI_CTR_BUTTON="Button" 匹配，查 "ButtonUI" 永远为空，
-    // 会让按钮单击落进拖动分支（Enter/Esc 掩盖了这条路径）。
-    return control->GetInterface(_T("Button")) != nullptr ||
-           control->GetInterface(DUI_CTR_SCROLLBAR) != nullptr;
 }
 
 void ItemEditWindow::Confirm() {
@@ -285,7 +214,7 @@ void ItemEditWindow::CycleInputFocus() {
     // 不依赖 manager 的 m_pFocus（PreMessageHandler 会抢先 SetNextTabControl），
     // 用窗口内索引确定性轮换：名称 → 别名 → 目标 → 参数 → 起始位置。
     DuiLib::CEditUI* order[] = {name_input_, alias_input_, target_input_, args_input_, workdir_input_};
-    focus_index_ = (focus_index_ + 1) % 5;
+    focus_index_ = (focus_index_ + ((::GetKeyState(VK_SHIFT) & 0x8000) ? 4 : 1)) % 5;
     appui::RevealControl(form_, order[focus_index_]);
     const HWND native_edit = appui::FocusNativeEdit(m_pm, order[focus_index_], m_hWnd);
     if (native_edit != nullptr) {
@@ -295,14 +224,6 @@ void ItemEditWindow::CycleInputFocus() {
 }
 
 LRESULT ItemEditWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) {
-    if (uMsg == WM_DPICHANGED && lParam && LOWORD(wParam)) {
-        const UINT dpi = LOWORD(wParam);
-        appui::SetPaintManagerDpi(m_pm, dpi);
-        appui::PlaceDialog(m_hWnd, nullptr, dpi, kWindowWidth, kWindowHeight,
-                           reinterpret_cast<const RECT*>(lParam));
-        bHandled = TRUE;
-        return 0;
-    }
     if (uMsg == WM_ACTIVATE && LOWORD(wParam) != WA_INACTIVE) {
         // 激活序列尚未结束（随后还有系统 WM_SETFOCUS 抢回焦点），
         // 延迟到自定义消息里再聚焦原生 EDIT。
@@ -355,23 +276,15 @@ LRESULT ItemEditWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lPa
     }
 
     if (uMsg == WM_LBUTTONDOWN) {
-        // 任意空白区域拖拽窗口（输入框/按钮/图标除外）——对齐 VB6 无边框窗体行为。
         const POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
         CControlUI* clicked = m_pm.FindControl(pt);
         CEditUI* order[] = {name_input_, alias_input_, target_input_, args_input_, workdir_input_};
         for (int i = 0; i < 5; ++i) {
             if (clicked == order[i]) { focus_index_ = i; break; }
         }
-        if (!PointOnEditableControl(pt)) {
-            ::ReleaseCapture();
-            ::PostMessage(m_hWnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
-            bHandled = TRUE;
-            return 0;
-        }
     }
 
-    bHandled = FALSE;
-    return 0;
+    return PopupWindow::HandleCustomMessage(uMsg, wParam, lParam, bHandled);
 }
 
 void ItemEditWindow::Notify(TNotifyUI& msg) {
@@ -386,7 +299,7 @@ void ItemEditWindow::Notify(TNotifyUI& msg) {
             Confirm();
             return;
         }
-        if (name == _T("item_dialog_cancel")) {
+        if (name == _T("popup_close") || name == _T("item_dialog_cancel")) {
             Close();
             return;
         }

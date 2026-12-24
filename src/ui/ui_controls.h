@@ -62,6 +62,7 @@ public:
     CheckBoxUI();
     LPCTSTR GetClass() const override { return _T("AppCheckBox"); }
     void SetChecked(bool checked);
+    void SetAccent(DWORD color) { accent_ = color; }
     bool IsChecked() const { return checked_; }
 
 protected:
@@ -69,6 +70,7 @@ protected:
     void PaintStatusImage(DuiLib::UIRender* pRender) override;
 
 private:
+    DWORD accent_ = 0xFF1A73E8;
     bool checked_ = false;
 };
 
