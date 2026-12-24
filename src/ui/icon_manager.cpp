@@ -55,7 +55,7 @@ bool IconManager::WriteThemedSvg(const std::filesystem::path& out_path, const st
     const std::string themed = ApplyIconThemeColor(raw_svg);
     stream.write(themed.data(), static_cast<std::streamsize>(themed.size()));
     stream.close();
-    return true;
+    return !stream.fail();
 }
 
 std::filesystem::path IconManager::BuildThemedIconPath(const std::filesystem::path& source_or_name) const {
@@ -72,13 +72,19 @@ std::filesystem::path IconManager::GetDynamicIconPath(icon::Icon icon) const {
     if (!std::filesystem::exists(source)) {
         return {};
     }
+    const auto out = BuildThemedIconPath(source);
+    std::error_code source_ec, output_ec;
+    const auto source_time = std::filesystem::last_write_time(source, source_ec);
+    const auto output_time = std::filesystem::last_write_time(out, output_ec);
+    if (!source_ec && !output_ec && output_time >= source_time) {
+        return out;
+    }
     std::ifstream stream(source, std::ios::binary);
     if (!stream.is_open()) {
         return source;
     }
 
     const std::string raw((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
-    const auto out = BuildThemedIconPath(source);
     if (WriteThemedSvg(out, raw)) {
         return out;
     }

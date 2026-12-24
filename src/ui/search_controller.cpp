@@ -117,9 +117,38 @@ void SearchController::HandleInputChanged() {
     }
 
     std::string keyword;
-    active_command_ = ParseCommand(input, &keyword);
+    const int command = ParseCommand(input, &keyword);
+    const int previous_command = active_command_;
+    const std::string previous_keyword = baidu_keyword_;
+    active_command_ = command;
     baidu_keyword_ = keyword;
 
+    // If filtering produces the same rows, keep the existing controls and selection.
+    if (command == previous_command && command != launcher::constants::search_cmd::kNone &&
+        (command != launcher::constants::search_cmd::kBaidu || keyword == previous_keyword) &&
+        owner_.item_ids_.size() == 1 &&
+        owner_.item_ids_[0] == CommandIdToItemId(command)) {
+        return;
+    }
+    if (command == launcher::constants::search_cmd::kNone && !input.empty()) {
+        std::size_t index = 0;
+        bool same = true;
+        for (const auto& group : owner_.backend_.Data().groups) {
+            if (group.hidden) continue;
+            for (const auto& item : group.items) {
+                if (item.item_type == "separator" || !owner_.ContainsCaseInsensitive(item.name, input)) continue;
+                if (index >= owner_.item_ids_.size() || index >= owner_.item_group_ids_.size() ||
+                    owner_.item_ids_[index] != item.id || owner_.item_group_ids_[index] != group.id) {
+                    same = false;
+                    break;
+                }
+                ++index;
+            }
+            if (!same) break;
+        }
+        if (same && index == owner_.item_ids_.size() && index == owner_.item_group_ids_.size() &&
+            previous_command == launcher::constants::search_cmd::kNone) return;
+    }
     owner_.RenderItems();
 }
 

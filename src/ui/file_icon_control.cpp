@@ -5,67 +5,196 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <deque>
+#include <map>
+#include <set>
+#include <process.h>
+#include <utility>
 
-FileIconControl::~FileIconControl() {
-    ResetIcon();
-}
+struct IconMutex {
+    CRITICAL_SECTION section;
+    IconMutex() { InitializeCriticalSection(&section); }
+    ~IconMutex() { DeleteCriticalSection(&section); }
+};
+struct IconLock {
+    IconMutex& mutex;
+    explicit IconLock(IconMutex& value) : mutex(value) { EnterCriticalSection(&mutex.section); }
+    ~IconLock() { LeaveCriticalSection(&mutex.section); }
+};
 
-void FileIconControl::ResetIcon() {
-    if (icon_ != nullptr) {
-        DestroyIcon(icon_);
-        icon_ = nullptr;
+struct FileIconRequest {
+    IconMutex mutex;
+    HICON icon = nullptr;
+    bool done = false;
+    ~FileIconRequest() { if (icon != nullptr) DestroyIcon(icon); }
+};
+
+namespace {
+using Key = std::pair<std::wstring, bool>;
+struct CacheEntry {
+    std::shared_ptr<FileIconRequest> request;
+    DWORD created;
+    DWORD used;
+};
+struct IconWorker {
+    IconMutex mutex;
+    HANDLE ready = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    std::deque<std::pair<Key, std::weak_ptr<FileIconRequest>>> queue;
+    std::map<Key, CacheEntry> cache;
+
+    IconWorker() {
+        const uintptr_t thread = ready ? _beginthreadex(nullptr, 0, &IconWorker::ThreadMain, this, 0, nullptr) : 0;
+        if (thread) CloseHandle(reinterpret_cast<HANDLE>(thread));
+        else if (ready) { CloseHandle(ready); ready = nullptr; }
     }
-}
-
-HICON FileIconControl::LoadShellIcon(const std::wstring& path, bool prefer_large) {
-    SHFILEINFOW file_info{};
-    // 高于 100% 缩放时取 32px 源图：列表绘制尺寸会被放大（20 逻辑 → 40 物理），
-    // 仍用 16px 小图标的位图会被强行拉伸发虚。
-    const DWORD flags = SHGFI_ICON | (prefer_large ? SHGFI_LARGEICON : SHGFI_SMALLICON);
-
-    if (!path.empty()) {
-        const DWORD attributes = GetFileAttributesW(path.c_str());
-        const DWORD use_flags = (attributes == INVALID_FILE_ATTRIBUTES)
-            ? (flags | SHGFI_USEFILEATTRIBUTES)
-            : flags;
-        if (SHGetFileInfoW(path.c_str(), FILE_ATTRIBUTE_NORMAL, &file_info, sizeof(file_info), use_flags) != 0 && file_info.hIcon != nullptr) {
-            return file_info.hIcon;
+    static unsigned __stdcall ThreadMain(void* context) {
+        static_cast<IconWorker*>(context)->Run();
+        return 0;
+    }
+    void Run() {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        for (;;) {
+            std::pair<Key, std::weak_ptr<FileIconRequest>> job;
+            {
+                IconLock lock(mutex);
+                if (!queue.empty()) {
+                    job = std::move(queue.front());
+                    queue.pop_front();
+                }
+            }
+            if (job.second.expired()) {
+                // A vacant job means the queue was empty; a stale job may be skipped too.
+                bool empty;
+                { IconLock lock(mutex); empty = queue.empty(); }
+                if (empty) WaitForSingleObject(ready, INFINITE);
+                continue;
+            }
+            auto request = job.second.lock();
+            if (!request) continue;
+            SHFILEINFOW info{};
+            const DWORD flags = SHGFI_ICON | (job.first.second ? SHGFI_LARGEICON : SHGFI_SMALLICON);
+            const std::wstring& path = job.first.first;
+            if (!path.empty()) {
+                const DWORD attr = GetFileAttributesW(path.c_str());
+                const DWORD use_flags = attr == INVALID_FILE_ATTRIBUTES ? flags | SHGFI_USEFILEATTRIBUTES : flags;
+                SHGetFileInfoW(path.c_str(), FILE_ATTRIBUTE_NORMAL, &info, sizeof(info), use_flags);
+            }
+            if (info.hIcon == nullptr) {
+                SHGetFileInfoW(L".exe", FILE_ATTRIBUTE_NORMAL, &info, sizeof(info), flags | SHGFI_USEFILEATTRIBUTES);
+            }
+            IconLock lock(request->mutex);
+            request->icon = info.hIcon;
+            request->done = true;
         }
     }
-
-    if (SHGetFileInfoW(L".exe", FILE_ATTRIBUTE_NORMAL, &file_info, sizeof(file_info), flags | SHGFI_USEFILEATTRIBUTES) != 0) {
-        return file_info.hIcon;
+    std::shared_ptr<FileIconRequest> Get(const Key& key) {
+        IconLock lock(mutex);
+        const DWORD now = GetTickCount();
+        auto it = cache.find(key);
+        if (it != cache.end() && now - it->second.created < 30000) {
+            it->second.used = now;
+            return it->second.request;
+        }
+        if (it != cache.end()) cache.erase(it);
+        // Bound retained HICONs and let expired, no-longer-visible requests fall out of the queue.
+        if (cache.size() >= 256) {
+            auto oldest = std::max_element(cache.begin(), cache.end(), [now](const auto& a, const auto& b) {
+                return now - a.second.used < now - b.second.used;
+            });
+            cache.erase(oldest);
+        }
+        if (queue.size() >= 256 && queue.front().second.expired()) queue.pop_front();
+        auto request = std::make_shared<FileIconRequest>();
+        cache.emplace(key, CacheEntry{request, now, now});
+        queue.emplace_back(key, request);
+        if (ready) SetEvent(ready);
+        else { IconLock request_lock(request->mutex); request->done = true; }
+        return request;
     }
+};
+IconWorker& Worker() {
+    // Shell extensions may block indefinitely. Do not join them on window/application teardown.
+    static IconWorker* worker = new IconWorker();
+    return *worker;
+}
+// One timer per UI thread, regardless of how many rows are visible. Only that
+// thread accesses controls; the Shell worker only publishes request results.
+struct PendingIcons {
+    UINT_PTR timer = 0;
+    std::set<FileIconControl*> controls;
+    void StopIfIdle() {
+        if (timer && controls.empty()) {
+            ::KillTimer(nullptr, timer);
+            timer = 0;
+        }
+    }
+};
+thread_local PendingIcons pending;
+}
 
-    return nullptr;
+FileIconControl::~FileIconControl() { CancelRequest(); }
+
+void FileIconControl::CancelRequest() {
+    if (pending.timer) {
+        pending.controls.erase(this);
+        pending.StopIfIdle();
+    }
+    request_.reset();
 }
 
 void FileIconControl::SetIconPath(const std::wstring& path) {
-    ResetIcon();
-    const bool prefer_large = (GetManager() != nullptr && GetManager()->GetDPIObj()->GetScale() > 100);
-    icon_ = LoadShellIcon(path, prefer_large);
-    NeedUpdate();
+    if (path_ == path && request_) return;
+    CancelRequest();
+    path_ = path;
+    has_path_ = true;
+    Invalidate();
 }
 
-void FileIconControl::PaintStatusImage(DuiLib::UIRender* pRender) {
-    CControlUI::PaintStatusImage(pRender);
-    if (pRender == nullptr || icon_ == nullptr) {
-        return;
+void FileIconControl::RequestIcon(bool large) {
+    CancelRequest();
+    requested_large_ = large;
+    request_ = Worker().Get(Key(path_, large));
+    {
+        IconLock lock(request_->mutex);
+        if (request_->done) return;
     }
+    if (!pending.timer) pending.timer = ::SetTimer(nullptr, 0, 40, &FileIconControl::PollIcon);
+    if (pending.timer) pending.controls.insert(this);
+}
 
-    HDC dc = pRender->GetDC();
-    if (dc == nullptr) {
-        return;
+void CALLBACK FileIconControl::PollIcon(HWND, UINT, UINT_PTR id, DWORD) {
+    if (id != pending.timer) return;
+    for (auto it = pending.controls.begin(); it != pending.controls.end();) {
+        auto* control = *it;
+        {
+            IconLock lock(control->request_->mutex);
+            if (!control->request_->done) { ++it; continue; }
+        }
+        it = pending.controls.erase(it);
+        control->Invalidate();
     }
+    pending.StopIfIdle();
+}
 
+void FileIconControl::PaintStatusImage(DuiLib::UIRender* render) {
+    CControlUI::PaintStatusImage(render);
+    if (render == nullptr || render->GetDC() == nullptr || !has_path_) return;
+    auto* manager = GetManager();
+    const bool large = manager != nullptr && manager->GetDPIObj()->GetScale() > 100;
+    if (!request_ || requested_large_ != large) RequestIcon(large);
+    if (!request_) return;
+    HICON icon = nullptr;
+    {
+        IconLock lock(request_->mutex);
+        if (request_->done) icon = request_->icon;
+    }
+    if (icon == nullptr) return;
     RECT rc = GetPos();
     const int width = (std::max)(0, static_cast<int>(rc.right - rc.left));
     const int height = (std::max)(0, static_cast<int>(rc.bottom - rc.top));
-    // GetPos 是物理像素；目标 16 逻辑尺寸经缩放后在高 DPI 下保持清晰锐利。
-    auto* manager = GetManager();
-    const int base_size = (manager != nullptr) ? manager->GetDPIObj()->ScaleInt(16) : 16;
-    const int icon_size = (std::max)(1, (std::min)(base_size, (std::min)(width, height) - 2));
-    const int draw_x = rc.left + (width - icon_size) / 2;
-    const int draw_y = rc.top + (height - icon_size) / 2;
-    DrawIconEx(dc, draw_x, draw_y, icon_, icon_size, icon_size, 0, nullptr, DI_NORMAL);
+    const int base = manager != nullptr ? manager->GetDPIObj()->ScaleInt(16) : 16;
+    const int size = (std::min)(base, (std::min)(width, height) - 2);
+    if (size <= 0) return;
+    DrawIconEx(render->GetDC(), rc.left + (width - size) / 2, rc.top + (height - size) / 2,
+               icon, size, size, 0, nullptr, DI_NORMAL);
 }

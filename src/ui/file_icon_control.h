@@ -2,7 +2,10 @@
 
 #include <UIlib.h>
 
+#include <memory>
 #include <string>
+
+struct FileIconRequest;
 
 class FileIconControl : public DuiLib::CControlUI {
 public:
@@ -14,9 +17,12 @@ public:
     void PaintStatusImage(DuiLib::UIRender* pRender) override;
 
 private:
-    void ResetIcon();
-    static HICON LoadShellIcon(const std::wstring& path, bool prefer_large);
+    void CancelRequest();
+    void RequestIcon(bool large);
+    static void CALLBACK PollIcon(HWND, UINT, UINT_PTR, DWORD);
 
-private:
-    HICON icon_ = nullptr;
+    std::wstring path_;
+    std::shared_ptr<FileIconRequest> request_;
+    bool requested_large_ = false;
+    bool has_path_ = false;
 };
