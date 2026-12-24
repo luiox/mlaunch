@@ -135,11 +135,11 @@ void DialogManager::OpenItemDialog(bool edit_mode, const std::string& group_id, 
     item_edit_window_ = new ItemEditWindow(
         owner_, edit_mode, group_id_copy, item_id_copy,
         edit_mode ? &initial : nullptr,
-        [this, group_id_copy, item_id_copy](bool confirmed, const std::string& item_id,
-                                            const std::string& name, const std::string& target,
+        [this, group_id_copy](bool confirmed, const std::string& item_id,
+                                            const std::string& name, const std::string& alias, const std::string& target,
                                             const std::string& args, const std::string& icon,
                                             const std::string& workdir) {
-            OnItemEditDone(group_id_copy, confirmed, item_id, name, target, args, icon, workdir);
+            OnItemEditDone(group_id_copy, confirmed, item_id, name, alias, target, args, icon, workdir);
         });
     item_edit_window_->CreateAndShow(owner_.m_hWnd);
 }
@@ -187,14 +187,18 @@ void DialogManager::OnSettingsDone(bool confirmed, const core::Settings& setting
     }
 
     owner_.ApplySettings(previous);
-    if ((settings.auto_hide || settings.start_hidden) && !owner_.hotkey_registered_)
-        owner_.status_.Warn("设置已保存，但热键不可用，已暂停隐藏窗口");
+    if ((settings.auto_hide || settings.start_hidden) && !owner_.hotkey_registered_) {
+        if (owner_.tray_.IsAvailable())
+            owner_.status_.Warn("设置已保存，但热键不可用；可通过托盘打开窗口");
+        else
+            owner_.status_.Warn("设置已保存，但热键和托盘不可用，已暂停隐藏窗口");
+    }
     else if (owner_.hotkey_registered_ || settings.hotkey.empty())
         owner_.status_.Info("设置已保存");
 }
 
 void DialogManager::OnItemEditDone(const std::string& group_id, bool confirmed, const std::string& item_id,
-                                   const std::string& name, const std::string& target,
+                                   const std::string& name, const std::string& alias, const std::string& target,
                                    const std::string& args, const std::string& icon_location,
                                    const std::string& working_dir) {
     item_edit_window_ = nullptr;
@@ -207,12 +211,30 @@ void DialogManager::OnItemEditDone(const std::string& group_id, bool confirmed, 
         input.id = item_id;
     }
     input.name = name;
+    input.alias = alias;
     input.target_path = target;
     input.arguments = args;
     input.icon_location = icon_location;
     input.working_dir = working_dir;
     input.item_type = std::string("app");
-    input.enabled = true;
+    if (!item_id.empty()) {
+        // 读取保存时的状态，避免编辑禁用条目时将其重新启用。
+        const core::LaunchItem* current = nullptr;
+        for (const auto& group : owner_.backend_.Data().groups) {
+            if (group.id != group_id) continue;
+            for (const auto& item : group.items) {
+                if (item.id == item_id) { current = &item; break; }
+            }
+            break;
+        }
+        if (current == nullptr) {
+            owner_.status_.Warn("条目不存在");
+            return;
+        }
+        input.enabled = current->enabled;
+    } else {
+        input.enabled = true;
+    }
 
     std::string error;
     if (!owner_.backend_.UpsertItem(group_id, input, &error)) {

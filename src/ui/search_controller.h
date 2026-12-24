@@ -3,6 +3,7 @@
 #include <string>
 
 #include "constants.h"
+#include "launcher_search.h"
 
 class AppWindow;
 
@@ -17,6 +18,8 @@ public:
     /** @brief 搜索结果列表按行移动选择（delta=+1/-1，跳过提示占位行，不环绕）。 */
     void MoveSearchSelection(int delta);
 
+    const std::vector<core::SearchResult>& Search(const std::string& query);
+
     int GetActiveCommand() const { return active_command_; }
     const std::string& GetBaiduKeyword() const { return baidu_keyword_; }
 
@@ -25,6 +28,7 @@ public:
 
 private:
     AppWindow& owner_;
+    core::LauncherSearch search_;
     int active_command_ = launcher::constants::search_cmd::kNone;
     std::string baidu_keyword_;
 };

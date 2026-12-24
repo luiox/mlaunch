@@ -101,7 +101,7 @@ void ListController::RenderItems() {
             const std::wstring hints[] = {
                 L"输入关键字开始搜索，ESC键退出搜索",
                 L"上下键选择，回车键运行",
-                L"如果你觉得 Poner 不错就介绍给朋友吧",
+                L"支持别名、拼音首字母和英文缩写",
             };
             for (const auto& hint : hints) {
                 auto* row = new CListContainerElementUI();
@@ -189,40 +189,32 @@ void ListController::RenderItems() {
             return;
         }
 
-        for (const auto& group : owner_.backend_.Data().groups) {
-            if (group.hidden) {
-                continue;
-            }
-            for (const auto& item : group.items) {
-                if (item.item_type == "separator") {
-                    continue;
-                }
-                if (!keyword.empty() && !owner_.ContainsCaseInsensitive(item.name, keyword)) {
-                    continue;
-                }
+        const auto& data = owner_.backend_.Data();
+        const auto& results = owner_.search_controller_.Search(keyword);
+        for (const auto& result : results) {
+            const auto& group = data.groups[result.group_index];
+            const auto& item = group.items[result.item_index];
+            auto* row = new CListContainerElementUI();
+            row->SetFixedHeight(28);
+            row->SetAttribute(_T("inset"), _T("4,0,4,0"));
+            row->SetAttribute(_T("childpadding"), _T("10"));
+            row->SetAttribute(_T("childvalign"), _T("vcenter"));
 
-                auto* row = new CListContainerElementUI();
-                row->SetFixedHeight(28);
-                row->SetAttribute(_T("inset"), _T("4,0,4,0"));
-                row->SetAttribute(_T("childpadding"), _T("10"));
-                row->SetAttribute(_T("childvalign"), _T("vcenter"));
+            auto* icon = new FileIconControl();
+            icon->SetFixedWidth(20);
+            icon->SetFixedHeight(20);
+            icon->SetIconPath(launcher::util::Utf8ToWide(owner_.icon_manager_.ParseItemIconSource(item)));
+            row->Add(icon);
 
-                auto* icon = new FileIconControl();
-                icon->SetFixedWidth(20);
-                icon->SetFixedHeight(20);
-                icon->SetIconPath(launcher::util::Utf8ToWide(owner_.icon_manager_.ParseItemIconSource(item)));
-                row->Add(icon);
+            auto* name = new CLabelUI();
+            name->SetText(launcher::util::Utf8ToWide(item.name + "  [" + group.name + "]").c_str());
+            name->SetTextColor(item.enabled ? 0xFF1A1A1A : 0xFF909090);
+            name->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            row->Add(name);
 
-                auto* name = new CLabelUI();
-                name->SetText(launcher::util::Utf8ToWide(item.name + "  [" + group.name + "]").c_str());
-                name->SetTextColor(item.enabled ? 0xFF1A1A1A : 0xFF909090);
-                name->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-                row->Add(name);
-
-                owner_.items_list_->Add(row);
-                owner_.item_ids_.push_back(item.id);
-                owner_.item_group_ids_.push_back(group.id);
-            }
+            owner_.items_list_->Add(row);
+            owner_.item_ids_.push_back(item.id);
+            owner_.item_group_ids_.push_back(group.id);
         }
         // 对齐提示文案"上下键选择，回车键运行"：过滤结果自动选中第一个，
         // 方向键自此起算（EDIT 持焦时经宿主 TranslateAccelerator 转发）。

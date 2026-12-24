@@ -1,0 +1,60 @@
+#include "launcher_search.h"
+#include <gtest/gtest.h>
+
+namespace {
+core::LaunchItem Item(const char* id, const char* name) {
+    core::LaunchItem item;
+    item.id = id;
+    item.name = name;
+    return item;
+}
+core::LauncherData Data() {
+    core::LauncherData data;
+    core::Group group;
+    group.id = "group";
+    group.items = {Item("wechat", u8"微信"), Item("calculator", u8"计算器"),
+                   Item("control", u8"控制面板"), Item("code", "Visual Studio Code"),
+                   Item("exact", "vsc"), Item("same", "VSC")};
+    data.groups.push_back(group);
+    return data;
+}
+TEST(LauncherSearch, PinyinAndEnglish) {
+    auto data = Data();
+    core::LauncherSearch search;
+    ASSERT_EQ(search.Search(data, "wx").size(), 1u);
+    EXPECT_EQ(search.Search(data, "wx")[0].item_index, 0u);
+    ASSERT_EQ(search.Search(data, "jsq").size(), 1u);
+    EXPECT_EQ(search.Search(data, "jsq")[0].item_index, 1u);
+    ASSERT_EQ(search.Search(data, "kzmb").size(), 1u);
+    EXPECT_EQ(search.Search(data, "kzmb")[0].item_index, 2u);
+    const auto& rows = search.Search(data, "vsc");
+    ASSERT_EQ(rows.size(), 3u);
+    EXPECT_EQ(rows[0].item_index, 4u);
+    EXPECT_EQ(rows[1].item_index, 5u);
+    EXPECT_EQ(rows[2].item_index, 3u);
+    EXPECT_FALSE(search.Search(data, "vsde").empty());
+}
+TEST(LauncherSearch, AliasRefreshesEvenWhenQueryIsUnchanged) {
+    auto data = Data();
+    core::LauncherSearch search;
+    EXPECT_TRUE(search.Search(data, "chattool").empty());
+    data.groups[0].items[0].alias = "ChatTool";
+    ASSERT_EQ(search.Search(data, "chattool").size(), 1u);
+    EXPECT_EQ(search.Search(data, "chattool")[0].item_index, 0u);
+    data.groups[0].items[0].alias.clear();
+    EXPECT_TRUE(search.Search(data, "chattool").empty());
+}
+TEST(LauncherSearch, RefreshesAfterMutationAndSkipsHiddenAndSeparators) {
+    auto data = Data();
+    core::LauncherSearch search;
+    EXPECT_EQ(search.Search(data, "wx").size(), 1u);
+    data.groups[0].items[0].name = "changed";
+    EXPECT_TRUE(search.Search(data, "wx").empty());
+    EXPECT_EQ(search.Search(data, "changed").size(), 1u);
+    data.groups[0].items[0].item_type = "separator";
+    EXPECT_TRUE(search.Search(data, "changed").empty());
+    data.groups[0].hidden = true;
+    EXPECT_TRUE(search.Search(data, "vsc").empty());
+    EXPECT_TRUE(search.Search(data, "").empty());
+}
+}

@@ -10,6 +10,10 @@
 SearchController::SearchController(AppWindow& owner)
     : owner_(owner) {}
 
+const std::vector<core::SearchResult>& SearchController::Search(const std::string& query) {
+    return search_.Search(owner_.backend_.Data(), query);
+}
+
 bool SearchController::IsSearchMode() const {
     return owner_.search_mode_;
 }
@@ -131,23 +135,16 @@ void SearchController::HandleInputChanged() {
         return;
     }
     if (command == launcher::constants::search_cmd::kNone && !input.empty()) {
-        std::size_t index = 0;
-        bool same = true;
-        for (const auto& group : owner_.backend_.Data().groups) {
-            if (group.hidden) continue;
-            for (const auto& item : group.items) {
-                if (item.item_type == "separator" || !owner_.ContainsCaseInsensitive(item.name, input)) continue;
-                if (index >= owner_.item_ids_.size() || index >= owner_.item_group_ids_.size() ||
-                    owner_.item_ids_[index] != item.id || owner_.item_group_ids_[index] != group.id) {
-                    same = false;
-                    break;
-                }
-                ++index;
-            }
-            if (!same) break;
+        const auto& data = owner_.backend_.Data();
+        const auto& results = Search(input);
+        bool same = results.size() == owner_.item_ids_.size() &&
+                    results.size() == owner_.item_group_ids_.size();
+        for (std::size_t i = 0; same && i < results.size(); ++i) {
+            const auto& group = data.groups[results[i].group_index];
+            const auto& item = group.items[results[i].item_index];
+            same = owner_.item_ids_[i] == item.id && owner_.item_group_ids_[i] == group.id;
         }
-        if (same && index == owner_.item_ids_.size() && index == owner_.item_group_ids_.size() &&
-            previous_command == launcher::constants::search_cmd::kNone) return;
+        if (same && previous_command == launcher::constants::search_cmd::kNone) return;
     }
     owner_.RenderItems();
 }

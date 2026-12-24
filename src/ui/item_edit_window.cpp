@@ -76,6 +76,7 @@ ItemEditWindow::ItemEditWindow(AppWindow& owner,
       item_id_(item_id) {
     if (initial != nullptr) {
         initial_name_ = initial->name;
+        initial_alias_ = initial->alias;
         initial_target_ = initial->target_path;
         initial_args_ = initial->arguments;
         initial_workdir_ = initial->working_dir;
@@ -117,6 +118,12 @@ LRESULT ItemEditWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     name_input_ = MakeInput(_T("item_dialog_name_input"));
     name_row->Add(name_input_);
     left_col->Add(name_row);
+    auto* alias_row = new CHorizontalLayoutUI();
+    alias_row->SetFixedHeight(26);
+    alias_row->Add(MakeFieldLabel(_T("别名")));
+    alias_input_ = MakeInput(_T("item_dialog_alias_input"));
+    alias_row->Add(alias_input_);
+    left_col->Add(alias_row);
     top_row->Add(left_col);
 
     auto* right_col = new CVerticalLayoutUI();
@@ -178,7 +185,7 @@ LRESULT ItemEditWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     hint1->SetTextStyle(DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
     form_->Add(hint1);
     auto* hint2 = new CLabelUI();
-    hint2->SetText(_T("%pr%: 程序所在目录    %cr%: 程序所在盘的根目录"));
+    hint2->SetText(_T("%rp%/%pr%: 程序目录    %rr%/%cr%: 所在盘根目录"));
     hint2->SetFixedHeight(18);
     hint2->SetTextColor(0xFF808080);
     hint2->SetFont(1);
@@ -199,6 +206,7 @@ LRESULT ItemEditWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     m_pm.AddTranslateAccelerator(this);
 
     name_input_->SetText(launcher::util::Utf8ToWide(initial_name_).c_str());
+    alias_input_->SetText(launcher::util::Utf8ToWide(initial_alias_).c_str());
     target_input_->SetText(launcher::util::Utf8ToWide(initial_target_).c_str());
     args_input_->SetText(launcher::util::Utf8ToWide(initial_args_).c_str());
     workdir_input_->SetText(launcher::util::Utf8ToWide(initial_workdir_).c_str());
@@ -238,7 +246,8 @@ void ItemEditWindow::RefreshIcon() {
         return false;
     }
     const CDuiString name = control->GetName();
-    if (name == _T("item_dialog_name_input") || name == _T("item_dialog_target_input") ||
+    if (name == _T("item_dialog_name_input") || name == _T("item_dialog_alias_input") ||
+        name == _T("item_dialog_target_input") ||
         name == _T("item_dialog_args_input") || name == _T("item_dialog_workdir_input") ||
         name == _T("item_dialog_icon_preview")) {
         return true;
@@ -251,6 +260,7 @@ void ItemEditWindow::RefreshIcon() {
 
 void ItemEditWindow::Confirm() {
     const std::string name = TrimCopy(launcher::util::WideToUtf8(name_input_->GetText().GetData()));
+    const std::string alias = TrimCopy(launcher::util::WideToUtf8(alias_input_->GetText().GetData()));
     const std::string target = TrimCopy(launcher::util::WideToUtf8(target_input_->GetText().GetData()));
     const std::string args = launcher::util::WideToUtf8(args_input_->GetText().GetData());
     const std::string workdir = TrimCopy(launcher::util::WideToUtf8(workdir_input_->GetText().GetData()));
@@ -267,16 +277,16 @@ void ItemEditWindow::Confirm() {
     if (on_done_) {
         auto done = std::move(on_done_);
         on_done_ = nullptr;
-        done(true, item_id_, name, target, args, icon_location_, workdir);
+        done(true, item_id_, name, alias, target, args, icon_location_, workdir);
     }
     Close();
 }
 
 void ItemEditWindow::CycleInputFocus() {
     // 不依赖 manager 的 m_pFocus（PreMessageHandler 会抢先 SetNextTabControl），
-    // 用窗口内索引确定性轮换：名称 → 目标 → 参数。
-    DuiLib::CEditUI* order[] = {name_input_, target_input_, args_input_, workdir_input_};
-    focus_index_ = (focus_index_ + 1) % 4;
+    // 用窗口内索引确定性轮换：名称 → 别名 → 目标 → 参数 → 起始位置。
+    DuiLib::CEditUI* order[] = {name_input_, alias_input_, target_input_, args_input_, workdir_input_};
+    focus_index_ = (focus_index_ + 1) % 5;
     appui::RevealControl(form_, order[focus_index_]);
     const HWND native_edit = appui::FocusNativeEdit(m_pm, order[focus_index_], m_hWnd);
     if (native_edit != nullptr) {
@@ -303,7 +313,7 @@ LRESULT ItemEditWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lPa
         // 原生 EDIT 子窗口失焦后会被销毁，
         // 重新激活时需重建并把 Win32 焦点交给它，否则键盘输入进不来。
         ::UpdateWindow(m_hWnd);
-        CEditUI* order[] = {name_input_, target_input_, args_input_, workdir_input_};
+        CEditUI* order[] = {name_input_, alias_input_, target_input_, args_input_, workdir_input_};
         appui::RevealControl(form_, order[focus_index_]);
         appui::FocusNativeEdit(m_pm, order[focus_index_], m_hWnd);
         bHandled = TRUE;
@@ -318,7 +328,8 @@ LRESULT ItemEditWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lPa
     if (uMsg == WM_CHAR && wParam != VK_RETURN && wParam != VK_ESCAPE) {
         // 字符到达顶层窗口 = 原生 EDIT 没拿到 Win32 焦点（正常时字符直接进 EDIT）。
         // 尽力转交，避免键盘输入丢失。
-        HWND native_edit = appui::FocusNativeEdit(m_pm, name_input_, m_hWnd);
+        CEditUI* order[] = {name_input_, alias_input_, target_input_, args_input_, workdir_input_};
+        HWND native_edit = appui::FocusNativeEdit(m_pm, order[focus_index_], m_hWnd);
         if (native_edit != nullptr) {
             ::SendMessage(native_edit, WM_CHAR, wParam, lParam);
             bHandled = TRUE;
@@ -347,6 +358,11 @@ LRESULT ItemEditWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lPa
     if (uMsg == WM_LBUTTONDOWN) {
         // 任意空白区域拖拽窗口（输入框/按钮/图标除外）——对齐 VB6 无边框窗体行为。
         const POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+        CControlUI* clicked = m_pm.FindControl(pt);
+        CEditUI* order[] = {name_input_, alias_input_, target_input_, args_input_, workdir_input_};
+        for (int i = 0; i < 5; ++i) {
+            if (clicked == order[i]) { focus_index_ = i; break; }
+        }
         if (!PointOnEditableControl(pt)) {
             ::ReleaseCapture();
             ::PostMessage(m_hWnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
@@ -421,7 +437,7 @@ LRESULT ItemEditWindow::TranslateAccelerator(MSG* msg) {
 
 void ItemEditWindow::OnFinalMessage(HWND hWnd) {
     m_pm.RemoveTranslateAccelerator(this);
-    if (on_done_) on_done_(false, item_id_, {}, {}, {}, {}, {});
+    if (on_done_) on_done_(false, item_id_, {}, {}, {}, {}, {}, {});
     WindowImplBase::OnFinalMessage(hWnd);
     delete this;
 }

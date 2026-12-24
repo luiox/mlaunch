@@ -21,6 +21,7 @@ public:
     using DoneCallback = std::function<void(bool confirmed,
                                             const std::string& item_id,
                                             const std::string& name,
+                                            const std::string& alias,
                                             const std::string& target_path,
                                             const std::string& arguments,
                                             const std::string& icon_location,
@@ -48,7 +49,7 @@ protected:
     void Confirm();
     void RefreshIcon();
     bool PointOnEditableControl(POINT pt) const;
-    /** @brief Tab 焦点轮换：名称 → 目标 → 参数 → 名称。 */
+    /** @brief Tab 焦点轮换：名称 → 别名 → 目标 → 参数 → 起始位置 → 名称。 */
     void CycleInputFocus();
 
 private:
@@ -58,6 +59,7 @@ private:
     int focus_index_ = 0;
     std::string item_id_;
     std::string initial_name_;
+    std::string initial_alias_;
     std::string initial_target_;
     std::string initial_args_;
     std::string initial_workdir_;
@@ -65,6 +67,7 @@ private:
 
     DuiLib::CVerticalLayoutUI* form_ = nullptr;
     DuiLib::CEditUI* name_input_ = nullptr;
+    DuiLib::CEditUI* alias_input_ = nullptr;
     DuiLib::CEditUI* target_input_ = nullptr;
     DuiLib::CEditUI* args_input_ = nullptr;
     DuiLib::CEditUI* workdir_input_ = nullptr;
