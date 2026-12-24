@@ -85,6 +85,8 @@ std::optional<ImportPlan> LauncherBackend::BuildImportPlan(const std::filesystem
                     !StringField(ji, "itemType") || !StringField(ji, "targetPath") ||
                     !StringField(ji, "iconLocation") || !StringField(ji, "arguments") ||
                     !StringField(ji, "workingDir") || !StringField(ji, "alias") || !BoolField(ji, "enabled") ||
+                    !BoolField(ji, "pinned") ||
+                    !IntField(ji, "lastUsedMs", 0, std::numeric_limits<std::int64_t>::max()) ||
                     !IntField(ji, "launchCount", 0, std::numeric_limits<std::int64_t>::max())) {
                     SetError(error, "invalid v2 item"); return std::nullopt;
                 }
@@ -103,6 +105,8 @@ std::optional<ImportPlan> LauncherBackend::BuildImportPlan(const std::filesystem
                 item.working_dir = GetStr(ji, "workingDir", "");
                 item.alias = GetStr(ji, "alias", "");
                 item.enabled = GetBool(ji, "enabled", true);
+                item.pinned = GetBool(ji, "pinned", false);
+                if (const auto* used = FindField(ji, "lastUsedMs")) item.last_used_ms = used->as_int_or(0);
                 item.launch_count = GetU64(ji, "launchCount", 0);
                 g.items.push_back(std::move(item));
             }

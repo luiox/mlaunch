@@ -210,6 +210,44 @@ bool LauncherBackend::SetItemEnabled(const std::string& group_id, const std::str
     return SaveData(error);
 }
 
+bool LauncherBackend::SetItemPinned(const std::string& group_id, const std::string& item_id,
+                                    bool pinned, std::string* error) {
+    if (!EnsureLoaded(error)) return false;
+    Group* group = FindGroup(group_id);
+    if (!group) { SetError(error, "group not found"); return false; }
+    if (group->hidden || IsRecycleBinId(group_id)) {
+        SetError(error, "cannot modify hidden group"); return false;
+    }
+    auto item = std::find_if(group->items.begin(), group->items.end(),
+        [&](const LaunchItem& entry) { return entry.id == item_id; });
+    if (item == group->items.end()) { SetError(error, "item not found"); return false; }
+    if (item->item_type == "separator") { SetError(error, "cannot pin separator"); return false; }
+    if (item->pinned == pinned) return true;
+    const bool previous = item->pinned;
+    item->pinned = pinned;
+    if (!SaveData(error)) { item->pinned = previous; return false; }
+    AppendJournal("set_item_pinned", "id=" + item_id + " pinned=" + (pinned ? "1" : "0"));
+    return true;
+}
+
+bool LauncherBackend::ClearRecent(std::string* error) {
+    if (!EnsureLoaded(error)) return false;
+    std::vector<std::pair<LaunchItem*, std::int64_t>> changed;
+    for (auto& group : data_.groups) {
+        for (auto& item : group.items) {
+            if (item.last_used_ms != 0) changed.emplace_back(&item, item.last_used_ms);
+        }
+    }
+    if (changed.empty()) return true;
+    for (auto& entry : changed) entry.first->last_used_ms = 0;
+    if (!SaveData(error)) {
+        for (const auto& entry : changed) entry.first->last_used_ms = entry.second;
+        return false;
+    }
+    AppendJournal("clear_recent", "count=" + std::to_string(changed.size()));
+    return true;
+}
+
 namespace {
 
 // Only convert plain, drive-qualified paths. A parameter string can contain many paths;

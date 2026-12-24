@@ -9,6 +9,14 @@
 #include "launcher_core_internal.h"
 
 namespace core {
+namespace {
+void NormalizeAppearance(Settings& settings) {
+    settings.locked = settings.lock_position && settings.lock_size && settings.lock_order;
+    if (settings.icon_size != 16 && settings.icon_size != 20 && settings.icon_size != 24 && settings.icon_size != 32)
+        settings.icon_size = 20;
+    settings.list_density = std::clamp(settings.list_density, 0, 2);
+}
+} // namespace
 
 LauncherData LauncherBackend::DefaultLauncherData() const {
     LauncherData data;
@@ -126,6 +134,8 @@ bool LauncherBackend::Load(std::string* error) {
                             item.name = GetStr(ji, "name", std::string());
                             item.target_path = GetStr(ji, "targetPath", std::string());
                             item.icon_location = GetStr(ji, "iconLocation", std::string());
+                            item.pinned = GetBool(ji, "pinned", false);
+                            item.last_used_ms = static_cast<std::int64_t>(GetU64(ji, "lastUsedMs", 0));
                             item.alias = GetStr(ji, "alias", std::string());
                             item.working_dir = GetStr(ji, "workingDir", std::string());
                             item.arguments = GetStr(ji, "arguments", std::string());
@@ -169,7 +179,13 @@ bool LauncherBackend::Load(std::string* error) {
             const auto& root = doc.root();
             settings_.hotkey = GetStr(root, "hotkey", std::string("Alt+1"));
             settings_.execute_hide = GetBool(root, "executeHide", true);
-            settings_.locked = GetBool(root, "locked", false);
+            const bool legacy_lock = GetBool(root, "locked", false);
+            settings_.lock_position = GetBool(root, "lockPosition", legacy_lock);
+            settings_.lock_size = GetBool(root, "lockSize", legacy_lock);
+            settings_.lock_order = GetBool(root, "lockOrder", legacy_lock);
+            settings_.icon_size = GetInt(root, "iconSize", 20);
+            settings_.list_density = GetInt(root, "listDensity", 1);
+            NormalizeAppearance(settings_);
             settings_.auto_hide = GetBool(root, "autoHide", false);
             settings_.autorun = GetBool(root, "autorun", false);
             settings_.start_hidden = GetBool(root, "startHidden", false);
@@ -223,6 +239,8 @@ std::string LauncherBackend::SerializeCurrentData() const {
             SetStr(ji, arena, "targetPath", i.target_path);
             SetStr(ji, arena, "iconLocation", i.icon_location);
             SetStr(ji, arena, "alias", i.alias);
+            SetBool(ji, arena, "pinned", i.pinned);
+            SetInt(ji, arena, "lastUsedMs", i.last_used_ms);
             SetStr(ji, arena, "workingDir", i.working_dir);
             SetStr(ji, arena, "arguments", i.arguments);
             SetInt(ji, arena, "launchCount", static_cast<std::int64_t>(i.launch_count));
@@ -250,6 +268,11 @@ bool LauncherBackend::SaveSettings(std::string* error) const {
     SetStr(root, arena, "hotkey", settings_.hotkey);
     SetBool(root, arena, "executeHide", settings_.execute_hide);
     SetBool(root, arena, "locked", settings_.locked);
+    SetBool(root, arena, "lockPosition", settings_.lock_position);
+    SetBool(root, arena, "lockSize", settings_.lock_size);
+    SetBool(root, arena, "lockOrder", settings_.lock_order);
+    SetInt(root, arena, "iconSize", settings_.icon_size);
+    SetInt(root, arena, "listDensity", settings_.list_density);
     SetBool(root, arena, "autoHide", settings_.auto_hide);
     SetBool(root, arena, "autorun", settings_.autorun);
     SetBool(root, arena, "startHidden", settings_.start_hidden);
@@ -353,6 +376,12 @@ bool LauncherBackend::UpdateSettings(const Settings& settings, std::string* erro
     }
 
     Settings next = settings;
+    // Callers using the original single switch can still toggle all locks together.
+    if (next.locked != settings_.locked && next.lock_position == settings_.lock_position &&
+        next.lock_size == settings_.lock_size && next.lock_order == settings_.lock_order) {
+        next.lock_position = next.lock_size = next.lock_order = next.locked;
+    }
+    NormalizeAppearance(next);
     next.hotkey = Trim(next.hotkey);
     next.group_panel_width = std::clamp(next.group_panel_width, 80.0, 600.0);
     next.main_window_width = std::max(next.main_window_width, 320.0);

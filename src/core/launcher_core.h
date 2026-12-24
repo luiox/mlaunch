@@ -26,6 +26,8 @@ struct LaunchItem {
     std::uint64_t launch_count = 0;
     bool enabled = true;
     std::string alias;
+    bool pinned = false;
+    std::int64_t last_used_ms = 0;
 };
 
 /** @brief A launcher group containing ordered launch items. */
@@ -67,7 +69,12 @@ struct Settings {
     std::string hotkey = "Alt+1";
     bool execute_hide = true;
     /// 锁定布局：禁用窗口拖动/缩放、分隔条与列表拖拽重排。
-    bool locked = false;
+    bool locked = false; // legacy aggregate; true only when all three switches are on
+    bool lock_position = false;
+    bool lock_size = false;
+    bool lock_order = false;
+    int icon_size = 20;
+    int list_density = 1; // compact / standard / roomy
     /// 失焦自动隐藏：窗口失去激活（且非自家弹窗获焦）时隐藏，热键唤回。
     bool auto_hide = false;
     /// 开机自启：HKCU Run 键注册表项的镜像（注册表写放在 UI 层完成）。
@@ -191,6 +198,8 @@ public:
     bool SortGroupItemsByLaunchCount(const std::string& group_id, std::string* error = nullptr);
     /** @brief 启用/禁用条目；禁用项渲染置灰且不可启动。 */
     bool SetItemEnabled(const std::string& group_id, const std::string& item_id, bool enabled, std::string* error = nullptr);
+    bool SetItemPinned(const std::string& group_id, const std::string& item_id, bool pinned, std::string* error = nullptr);
+    bool ClearRecent(std::string* error = nullptr);
     /** @brief Write the current dataset to an arbitrary path without touching backups. */
     bool ExportData(const std::filesystem::path& target_path, std::string* error = nullptr);
     /** @brief Validate, apply and persist new settings (clamps sizes, trims hotkey). */

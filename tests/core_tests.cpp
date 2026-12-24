@@ -1310,3 +1310,27 @@ TEST(BackendTest, RelativePreviewCannotApplyAfterEditsAndRollsBackFailedWrites) 
     EXPECT_EQ(b.Data().groups[0].items[0].target_path, "D:/First.exe");
     EXPECT_EQ(b.Data().groups[0].items[1].target_path, "D:\\other.exe");
 }
+
+TEST(BackendTest, LegacyLockAndIndependentAppearanceSettings) {
+    const auto base = MakeTempDir("appearance");
+    WriteText(base / "nassistant.settings.json", R"({"locked":true,"iconSize":900,"listDensity":-1})");
+    core::LauncherBackend backend(base, base / "legacy", nullptr, nullptr);
+    std::string error;
+    ASSERT_TRUE(backend.Load(&error)) << error;
+    auto s = backend.CurrentSettings();
+    EXPECT_TRUE(s.locked && s.lock_position && s.lock_size && s.lock_order);
+    EXPECT_EQ(s.icon_size, 20);
+    EXPECT_EQ(s.list_density, 0);
+    s.lock_position = false;
+    s.icon_size = 32;
+    s.list_density = 2;
+    ASSERT_TRUE(backend.UpdateSettings(s, &error)) << error;
+    core::LauncherBackend reopened(base, base / "legacy", nullptr, nullptr);
+    ASSERT_TRUE(reopened.Load(&error)) << error;
+    const auto& saved = reopened.CurrentSettings();
+    EXPECT_FALSE(saved.locked);
+    EXPECT_FALSE(saved.lock_position);
+    EXPECT_TRUE(saved.lock_size && saved.lock_order);
+    EXPECT_EQ(saved.icon_size, 32);
+    EXPECT_EQ(saved.list_density, 2);
+}
