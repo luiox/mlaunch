@@ -23,6 +23,77 @@
 using namespace DuiLib;
 
 namespace {
+// Dialog units are converted by Windows using the dialog's current font and DPI.
+int DialogX(HWND dialog, int value) {
+    RECT r{0, 0, value, 0};
+    ::MapDialogRect(dialog, &r);
+    return r.right;
+}
+int DialogY(HWND dialog, int value) {
+    RECT r{0, 0, 0, value};
+    ::MapDialogRect(dialog, &r);
+    return r.bottom;
+}
+void PlaceNativeDialog(HWND dialog) {
+    const HWND owner = ::GetWindow(dialog, GW_OWNER);
+    MONITORINFO monitor{sizeof(monitor)};
+    if (!::GetMonitorInfoW(::MonitorFromWindow(owner ? owner : dialog, MONITOR_DEFAULTTONEAREST), &monitor)) return;
+    RECT anchor = monitor.rcWork, bounds{};
+    if (owner && !::IsIconic(owner)) ::GetWindowRect(owner, &anchor);
+    // Move to the owner's monitor first, allowing Windows to apply its native DPI handling.
+    ::SetWindowPos(dialog, nullptr, anchor.left, anchor.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    ::GetWindowRect(dialog, &bounds);
+    const int width = (std::min)(bounds.right - bounds.left, monitor.rcWork.right - monitor.rcWork.left);
+    const int height = (std::min)(bounds.bottom - bounds.top, monitor.rcWork.bottom - monitor.rcWork.top);
+    const int x = (std::clamp)(anchor.left + (anchor.right - anchor.left - width) / 2,
+                               monitor.rcWork.left, monitor.rcWork.right - width);
+    const int y = (std::clamp)(anchor.top + (anchor.bottom - anchor.top - height) / 2,
+                               monitor.rcWork.top, monitor.rcWork.bottom - height);
+    ::SetWindowPos(dialog, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+void MoveDialogItem(HWND dialog, int id, int x, int y, int width, int height) {
+    ::MoveWindow(::GetDlgItem(dialog, id), x, y, (std::max)(1, width), (std::max)(1, height), TRUE);
+}
+int SummaryHeight(HWND dialog, int width, int max_height) {
+    HWND summary = ::GetDlgItem(dialog, IDC_SUMMARY);
+    std::wstring text(::GetWindowTextLengthW(summary) + 1, L'\0');
+    text.resize(::GetWindowTextW(summary, text.data(), static_cast<int>(text.size())));
+    HDC dc = ::GetDC(summary);
+    HFONT font = reinterpret_cast<HFONT>(::SendMessageW(summary, WM_GETFONT, 0, 0));
+    HGDIOBJ old = font ? ::SelectObject(dc, font) : nullptr;
+    RECT rect{0, 0, (std::max)(1, width - DialogX(dialog, 12)), 0};
+    ::DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &rect,
+                DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL);
+    if (old) ::SelectObject(dc, old);
+    ::ReleaseDC(summary, dc);
+    const int needed = (std::max)(DialogY(dialog, 12), static_cast<int>(rect.bottom + DialogY(dialog, 4)));
+    ::ShowScrollBar(summary, SB_VERT, needed > max_height);
+    return (std::min)(needed, max_height);
+}
+
+// Keep buttons visible even when a narrow work area requires a vertical stack.
+int LayoutDialogButtons(HWND dialog, int client_width, int client_height, bool alternative, bool preview) {
+    const int margin = DialogX(dialog, 8), gap_x = DialogX(dialog, 6), gap_y = DialogY(dialog, 5);
+    const int button_width = DialogX(dialog, preview ? 67 : 56), button_height = DialogY(dialog, 18);
+    const int available = (std::max)(1, client_width - 2 * margin);
+    const int count = alternative ? 3 : 2;
+    const bool stacked = count * button_width + (count - 1) * gap_x > available;
+    const int row_height = stacked ? count * button_height + (count - 1) * gap_y : button_height;
+    const int top = (std::max)(0, client_height - DialogY(dialog, 7) - row_height);
+    const int ids[] = {IDOK, IDC_SECONDARY, IDCANCEL};
+    int position = 0;
+    for (int id : ids) {
+        if (id == IDC_SECONDARY && !alternative) continue;
+        const int w = (std::min)(button_width, available);
+        const int x = stacked ? client_width - margin - w :
+            client_width - margin - count * button_width - (count - 1) * gap_x + position * (button_width + gap_x);
+        const int y = top + (stacked ? position * (button_height + gap_y) : 0);
+        MoveDialogItem(dialog, id, x, y, w, button_height);
+        ++position;
+    }
+    return top;
+}
+
 struct SeparatorDialog {
     std::wstring title;
     bool edit;
@@ -47,6 +118,26 @@ struct SeparatorDialog {
         const auto value = Read(dialog);
         ::SetDlgItemTextW(dialog, IDC_SEPARATOR_PREVIEW, value.empty() ? L"（空白行）" : value.c_str());
     }
+    static void Layout(HWND dialog) {
+        RECT client{};
+        ::GetClientRect(dialog, &client);
+        const int width = client.right, height = client.bottom;
+        const int margin = DialogX(dialog, 10), gap = DialogY(dialog, 4);
+        const int content_width = (std::max)(1, width - 2 * margin);
+        const int buttons_top = LayoutDialogButtons(dialog, width, height, false, false);
+        const int input_height = DialogY(dialog, 16), check_height = DialogY(dialog, 13);
+        const int preview_height = DialogY(dialog, 14);
+        const int room = (std::max)(1, buttons_top - DialogY(dialog, 8) - 4 * gap - input_height - check_height - preview_height);
+        const int summary_height = SummaryHeight(dialog, content_width, room);
+        int y = gap;
+        MoveDialogItem(dialog, IDC_SUMMARY, margin, y, content_width, summary_height);
+        y += summary_height + gap;
+        MoveDialogItem(dialog, IDC_SEPARATOR_NAME, margin, y, content_width, input_height);
+        y += input_height + gap;
+        MoveDialogItem(dialog, IDC_SEPARATOR_DASHES, margin, y, content_width, check_height);
+        y += check_height + gap;
+        MoveDialogItem(dialog, IDC_SEPARATOR_PREVIEW, margin, y, content_width, preview_height);
+    }
     static INT_PTR CALLBACK Proc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
         if (msg == WM_INITDIALOG) {
             auto& view = *reinterpret_cast<SeparatorDialog*>(lp);
@@ -62,7 +153,11 @@ struct SeparatorDialog {
             const auto text = wrapped ? view.title.substr(4, view.title.size() - 8) : view.title;
             ::SetDlgItemTextW(dialog, IDC_SEPARATOR_NAME, text.c_str());
             Preview(dialog);
-            return TRUE;
+            PlaceNativeDialog(dialog);
+            Layout(dialog);
+            ::SetFocus(::GetDlgItem(dialog, IDC_SEPARATOR_NAME));
+            ::SendDlgItemMessageW(dialog, IDC_SEPARATOR_NAME, EM_SETSEL, 0, -1);
+            return FALSE;
         }
         if (msg != WM_COMMAND) return FALSE;
         switch (LOWORD(wp)) {
@@ -90,29 +185,19 @@ struct PreviewDialog {
     const wchar_t* confirm;
     const wchar_t* alternative = nullptr;
 
-    // At high scaling, keep confirmation buttons inside the owner's work area.
-    static void FitToScreen(HWND dialog) {
-        MONITORINFO monitor{sizeof(monitor)};
-        HWND owner = ::GetWindow(dialog, GW_OWNER);
-        if (!::GetMonitorInfoW(::MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &monitor)) return;
-        const RECT area = monitor.rcWork;
-        RECT bounds{};
-        ::GetWindowRect(dialog, &bounds);
-        const int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
-        const int dx = (std::max)(0L, width - (area.right - area.left));
-        const int dy = (std::max)(0L, height - (area.bottom - area.top));
-        if (!dx && !dy) return;
-        ::SetWindowPos(dialog, nullptr, (area.left + area.right - width + dx) / 2,
-                       (area.top + area.bottom - height + dy) / 2, width - dx, height - dy, SWP_NOZORDER);
-        for (int id : {IDC_SUMMARY, IDC_DETAILS, IDOK, IDC_SECONDARY, IDCANCEL}) {
-            HWND child = ::GetDlgItem(dialog, id);
-            RECT r{};
-            ::GetWindowRect(child, &r);
-            ::MapWindowPoints(nullptr, dialog, reinterpret_cast<POINT*>(&r), 2);
-            const bool button = id != IDC_SUMMARY && id != IDC_DETAILS;
-            ::MoveWindow(child, r.left - (button ? dx : 0), r.top - (button ? dy : 0),
-                         r.right - r.left - (button ? 0 : dx), r.bottom - r.top - (id == IDC_DETAILS ? dy : 0), TRUE);
-        }
+    static void Layout(HWND dialog, bool alternative) {
+        RECT client{};
+        ::GetClientRect(dialog, &client);
+        const int width = client.right, height = client.bottom;
+        const int margin = DialogX(dialog, 8), gap = DialogY(dialog, 5);
+        const int content_width = (std::max)(1, width - 2 * margin);
+        const int buttons_top = LayoutDialogButtons(dialog, width, height, alternative, true);
+        const int summary_limit = (std::max)(1, buttons_top - 3 * gap - DialogY(dialog, 28));
+        const int summary_height = SummaryHeight(dialog, content_width, summary_limit);
+        MoveDialogItem(dialog, IDC_SUMMARY, margin, gap, content_width, summary_height);
+        const int details_top = gap + summary_height + gap;
+        MoveDialogItem(dialog, IDC_DETAILS, margin, details_top, content_width,
+                       (std::max)(1, buttons_top - gap - details_top));
     }
 
     static INT_PTR CALLBACK Proc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
@@ -124,14 +209,9 @@ struct PreviewDialog {
             ::SetDlgItemTextW(dialog, IDOK, view.confirm);
             ::SetDlgItemTextW(dialog, IDCANCEL, L"取消");
             if (view.alternative) ::SetDlgItemTextW(dialog, IDC_SECONDARY, view.alternative);
-            else {
-                RECT rc{};
-                ::GetWindowRect(::GetDlgItem(dialog, IDC_SECONDARY), &rc);
-                ::MapWindowPoints(nullptr, dialog, reinterpret_cast<POINT*>(&rc), 2);
-                ::ShowWindow(::GetDlgItem(dialog, IDC_SECONDARY), SW_HIDE);
-                ::SetWindowPos(::GetDlgItem(dialog, IDOK), nullptr, rc.left, rc.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
-            }
-            FitToScreen(dialog);
+            else ::ShowWindow(::GetDlgItem(dialog, IDC_SECONDARY), SW_HIDE);
+            PlaceNativeDialog(dialog);
+            Layout(dialog, view.alternative != nullptr);
             ::SetFocus(::GetDlgItem(dialog, IDCANCEL));
             return FALSE;
         }
