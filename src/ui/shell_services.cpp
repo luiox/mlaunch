@@ -5,6 +5,7 @@
 #endif
 #include <Windows.h>
 #include <ShObjIdl.h>
+#include <ShlObj.h>
 #include <Shlwapi.h>
 #include <shellapi.h>
 #include <commdlg.h>
@@ -78,27 +79,63 @@ std::optional<std::pair<std::string, std::string>> ShellShortcutResolver::Resolv
 }
 
 std::wstring PickFolderPath(HWND owner_window) {
+    const auto legacy_picker = [owner_window]() -> std::wstring {
+        BROWSEINFOW browse{};
+        browse.hwndOwner = owner_window;
+        browse.lpszTitle = L"\u9009\u62e9\u6587\u4ef6\u5939";
+        browse.ulFlags = BIF_RETURNONLYFSDIRS;
+        PIDLIST_ABSOLUTE selected = SHBrowseForFolderW(&browse);
+        if (selected == nullptr) {
+            return {};
+        }
+        wchar_t path[MAX_PATH] = {};
+        const bool resolved = SHGetPathFromIDListW(selected, path) != FALSE;
+        CoTaskMemFree(selected);
+        return resolved ? std::wstring(path) : std::wstring();
+    };
+    const auto cancelled = [](HRESULT result) {
+        return result == HRESULT_FROM_WIN32(ERROR_CANCELLED) || result == E_ABORT;
+    };
+
     CComPtr<IFileDialog> dialog;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_IFileDialog,
-                                reinterpret_cast<void**>(&dialog)))) {
-        return {};
+    HRESULT result = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_IFileDialog,
+                                      reinterpret_cast<void**>(&dialog));
+    if (FAILED(result) || dialog == nullptr) {
+        return legacy_picker();
     }
     DWORD options = 0;
-    dialog->GetOptions(&options);
-    dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-    if (FAILED(dialog->Show(owner_window))) {
+    if (FAILED(dialog->GetOptions(&options)) ||
+        FAILED(dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM))) {
+        return legacy_picker();
+    }
+    result = dialog->Show(owner_window);
+    if (cancelled(result)) {
         return {};
+    }
+    if (FAILED(result)) {
+        return legacy_picker();
     }
     CComPtr<IShellItem> chosen;
-    if (FAILED(dialog->GetResult(&chosen)) || chosen == nullptr) {
+    result = dialog->GetResult(&chosen);
+    if (cancelled(result)) {
         return {};
+    }
+    if (FAILED(result) || chosen == nullptr) {
+        return legacy_picker();
     }
     PWSTR path = nullptr;
-    if (FAILED(chosen->GetDisplayName(SIGDN_FILESYSPATH, &path)) || path == nullptr) {
+    result = chosen->GetDisplayName(SIGDN_FILESYSPATH, &path);
+    std::wstring out;
+    if (SUCCEEDED(result) && path != nullptr) {
+        out = path;
+    }
+    CoTaskMemFree(path);
+    if (cancelled(result)) {
         return {};
     }
-    std::wstring out(path);
-    CoTaskMemFree(path);
+    if (FAILED(result) || out.empty()) {
+        return legacy_picker();
+    }
     return out;
 }
 
