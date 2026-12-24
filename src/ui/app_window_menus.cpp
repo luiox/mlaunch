@@ -23,6 +23,67 @@
 using namespace DuiLib;
 
 namespace {
+struct SeparatorDialog {
+    std::wstring title;
+    bool edit;
+    bool insert;
+
+    static bool Wrapped(const std::wstring& text) {
+        return text.size() >= 8 && text.compare(0, 4, L"----") == 0 &&
+               text.compare(text.size() - 4, 4, L"----") == 0;
+    }
+    static std::wstring Read(HWND dialog) {
+        const HWND input = ::GetDlgItem(dialog, IDC_SEPARATOR_NAME);
+        std::wstring text(::GetWindowTextLengthW(input) + 1, L'\0');
+        text.resize(::GetWindowTextW(input, text.data(), static_cast<int>(text.size())));
+        const auto start = text.find_first_not_of(L" \t\r\n");
+        if (start == std::wstring::npos) return {};
+        text = text.substr(start, text.find_last_not_of(L" \t\r\n") - start + 1);
+        if (::IsDlgButtonChecked(dialog, IDC_SEPARATOR_DASHES) == BST_CHECKED && !Wrapped(text))
+            return L"----" + text + L"----";
+        return text;
+    }
+    static void Preview(HWND dialog) {
+        const auto value = Read(dialog);
+        ::SetDlgItemTextW(dialog, IDC_SEPARATOR_PREVIEW, value.empty() ? L"（空白行）" : value.c_str());
+    }
+    static INT_PTR CALLBACK Proc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
+        if (msg == WM_INITDIALOG) {
+            auto& view = *reinterpret_cast<SeparatorDialog*>(lp);
+            ::SetWindowLongPtrW(dialog, DWLP_USER, lp);
+            ::SetWindowTextW(dialog, view.edit ? L"编辑空白项" : L"新建空白项");
+            ::SetDlgItemTextW(dialog, IDC_SUMMARY, view.edit ? L"分隔标题（可留空）" :
+                (view.insert ? L"在当前项上方插入 · 分隔标题可留空" : L"添加到分组末尾 · 分隔标题可留空"));
+            ::SetDlgItemTextW(dialog, IDC_SEPARATOR_DASHES, L"自动在标题两侧添加 ----");
+            ::SetDlgItemTextW(dialog, IDOK, L"确定");
+            ::SetDlgItemTextW(dialog, IDCANCEL, L"取消");
+            const bool wrapped = Wrapped(view.title) && view.title.size() > 8;
+            ::CheckDlgButton(dialog, IDC_SEPARATOR_DASHES, !view.edit || wrapped ? BST_CHECKED : BST_UNCHECKED);
+            const auto text = wrapped ? view.title.substr(4, view.title.size() - 8) : view.title;
+            ::SetDlgItemTextW(dialog, IDC_SEPARATOR_NAME, text.c_str());
+            Preview(dialog);
+            return TRUE;
+        }
+        if (msg != WM_COMMAND) return FALSE;
+        switch (LOWORD(wp)) {
+        case IDC_SEPARATOR_NAME:
+            if (HIWORD(wp) == EN_CHANGE) Preview(dialog);
+            return TRUE;
+        case IDC_SEPARATOR_DASHES:
+            Preview(dialog);
+            return TRUE;
+        case IDOK:
+            reinterpret_cast<SeparatorDialog*>(::GetWindowLongPtrW(dialog, DWLP_USER))->title = Read(dialog);
+            ::EndDialog(dialog, IDOK);
+            return TRUE;
+        case IDCANCEL:
+            ::EndDialog(dialog, IDCANCEL);
+            return TRUE;
+        }
+        return FALSE;
+    }
+};
+
 struct PreviewDialog {
     const wchar_t* title;
     std::wstring summary, details;
@@ -162,6 +223,7 @@ void AppWindow::ShowGroupContextMenu(const POINT& screen_point) {
     HMENU menu = CreatePopupMenu();
     AppendMenuW(menu, MF_STRING, launcher::constants::command::kGroupAdd, L"新建分组");
     AppendMenuW(menu, MF_STRING, launcher::constants::command::kGroupRename, L"重命名分组");
+    AppendMenuW(menu, MF_STRING, launcher::constants::command::kMainNewEmpty, L"新建空白项…");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, launcher::constants::command::kGroupDelete, L"删除分组");
 
@@ -178,24 +240,31 @@ void AppWindow::ShowItemContextMenu(const POINT& screen_point) {
     HMENU menu = CreatePopupMenu();
     HMENU move_menu = nullptr;
     const auto& source_group = selected_item_group_id_.empty() ? active_group_id_ : selected_item_group_id_;
+    const auto* selected_item = FindSelectedItem();
     if (backend_.IsRecycleBinId(source_group)) {
+        if (!selected_item) { DestroyMenu(menu); return; }
         AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemDelete, L"彻底删除");
-    } else {
-        AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemRunAs, L"以管理员身份运行");
-        AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemOpenFolder, L"打开所在位置");
-        AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemShellMenu, L"资源管理器菜单");
-        AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemCopyPath, L"复制完整路径");
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    } else if (!selected_item) {
         AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemAdd, L"添加项目");
-        AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemEdit, L"编辑项目");
-        const core::LaunchItem* selected_item = FindSelectedItem();
-        if (selected_item && selected_item->item_type != "separator") {
+        AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemNewSeparator, L"新建空白项…");
+    } else {
+        const bool separator = selected_item->item_type == "separator";
+        if (!separator) {
+            AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemRunAs, L"以管理员身份运行");
+            AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemOpenFolder, L"打开所在位置");
+            AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemShellMenu, L"资源管理器菜单");
+            AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemCopyPath, L"复制完整路径");
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        }
+        AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemAdd, L"添加项目");
+        AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemNewSeparator, L"新建空白项…");
+        AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemEdit, separator ? L"编辑空白项…" : L"编辑项目");
+        if (!separator) {
             AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemTogglePin,
                         selected_item->pinned ? L"取消固定" : L"固定到常用");
+            AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemToggleEnabled,
+                        selected_item->enabled ? L"禁用条目" : L"启用条目");
         }
-        const bool item_enabled = selected_item == nullptr || selected_item->enabled;
-        AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemToggleEnabled,
-                    item_enabled ? L"禁用条目" : L"启用条目");
         AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemDelete, L"删除项目");
 
         move_menu = CreatePopupMenu();
@@ -232,7 +301,7 @@ void AppWindow::ShowMainContextMenu(const POINT& screen_point, bool right_align)
 
     AppendMenuW(new_menu, MF_STRING, launcher::constants::command::kMainNewCustom, L"自定义项目…");
     AppendMenuW(new_menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(new_menu, MF_STRING, launcher::constants::command::kMainNewEmpty, L"空项目");
+    AppendMenuW(new_menu, MF_STRING, launcher::constants::command::kMainNewEmpty, L"空白项…");
     AppendMenuW(new_menu, MF_STRING, launcher::constants::command::kMainNewComputer, L"计算机");
     AppendMenuW(new_menu, MF_STRING, launcher::constants::command::kMainNewControlPanel, L"控制面板");
     AppendMenuW(new_menu, MF_STRING, launcher::constants::command::kMainNewRecycleBin, L"回收站");
@@ -281,6 +350,8 @@ void AppWindow::ExecuteMainCommand(UINT command_id) {
         OpenItemDialog(false);
         return;
     case launcher::constants::command::kMainNewEmpty:
+        EditSeparator(active_group_id_);
+        return;
     case launcher::constants::command::kMainNewComputer:
     case launcher::constants::command::kMainNewControlPanel:
     case launcher::constants::command::kMainNewRecycleBin:
@@ -373,6 +444,10 @@ void AppWindow::ExecuteMainCommand(UINT command_id) {
 }
 
 void AppWindow::ExecuteGroupCommand(UINT command_id) {
+    if (command_id == launcher::constants::command::kMainNewEmpty) {
+        EditSeparator(active_group_id_);
+        return;
+    }
     if (command_id == launcher::constants::command::kGroupAdd) {
         // 对齐 VB6 原版：新建分组不弹窗，按当前可见分组数+1 直接创建“分组N”。
         std::size_t visible_count = 0;
@@ -445,8 +520,15 @@ void AppWindow::ExecuteItemCommand(UINT command_id) {
         OpenItemDialog(false);
         return;
     }
+    if (command_id == launcher::constants::command::kItemNewSeparator) {
+        EditSeparator(selected_item_group_id_.empty() ? active_group_id_ : selected_item_group_id_, selected_item_id_);
+        return;
+    }
     if (command_id == launcher::constants::command::kItemEdit) {
-        OpenItemDialog(true);
+        const auto* item = FindSelectedItem();
+        if (item && item->item_type == "separator")
+            EditSeparator(selected_item_group_id_.empty() ? active_group_id_ : selected_item_group_id_, item->id, true);
+        else OpenItemDialog(true);
         return;
     }
     if (command_id == launcher::constants::command::kItemTogglePin) {
@@ -940,15 +1022,55 @@ void AppWindow::ExecuteSearchCommand(const std::string& item_id) {
     }
 }
 
+void AppWindow::EditSeparator(std::string group_id, std::string anchor, bool edit) {
+    const auto& groups = backend_.Data().groups;
+    const auto group = std::find_if(groups.begin(), groups.end(), [&](const auto& g) { return g.id == group_id; });
+    if (group == groups.end() || group->hidden) {
+        status_.Warn("请先选择普通分组");
+        return;
+    }
+    auto row = group->items.end();
+    if (!anchor.empty()) {
+        row = std::find_if(group->items.begin(), group->items.end(), [&](const auto& item) { return item.id == anchor; });
+        if (row == group->items.end()) return;
+    }
+    if (edit && (row == group->items.end() || row->item_type != "separator")) return;
+    const int index = static_cast<int>(row - group->items.begin());
+    core::ItemInput input;
+    input.item_type = "separator";
+    if (edit) {
+        // Legacy separators may have metadata even though they never launch.
+        input.id = anchor;
+        input.alias = row->alias;
+        input.target_path = row->target_path;
+        input.icon_location = row->icon_location;
+        input.arguments = row->arguments;
+        input.working_dir = row->working_dir;
+    } else {
+        input.insert_before_id = anchor;
+    }
+    SeparatorDialog dialog{edit ? launcher::util::Utf8ToWide(row->name) : L"", edit, !anchor.empty()};
+    if (::DialogBoxParamW(::GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SEPARATOR), m_hWnd,
+                          SeparatorDialog::Proc, reinterpret_cast<LPARAM>(&dialog)) != IDOK) return;
+    input.name = launcher::util::WideToUtf8(dialog.title);
+    std::string error;
+    if (!backend_.UpsertItem(group_id, input, &error)) {
+        status_.Error("保存空白项失败：" + error);
+        return;
+    }
+    if (search_mode_) search_controller_.ToggleSearchMode();
+    const auto it = std::find(group_ids_.begin(), group_ids_.end(), group_id);
+    if (it != group_ids_.end()) SelectGroupByIndex(static_cast<int>(it - group_ids_.begin()));
+    ::UpdateWindow(m_hWnd);
+    SelectItemByIndex(index);
+    status_.Info(edit ? "空白项已更新" : "已插入空白项");
+}
+
 void AppWindow::AddPresetSystemItem(UINT command_id) {
     namespace cmd = launcher::constants::command;
 
     core::ItemInput input;
     switch (command_id) {
-    case cmd::kMainNewEmpty:
-        input.name = "新项目";
-        input.target_path = "";
-        break;
     case cmd::kMainNewComputer:
         input.name = "计算机";
         input.target_path = "shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";

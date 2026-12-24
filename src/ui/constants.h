@@ -31,6 +31,7 @@ constexpr UINT kItemShellMenu = 1106;
 constexpr UINT kItemCopyPath = 1107;
 constexpr UINT kItemToggleEnabled = 1108;
 constexpr UINT kItemTogglePin = 1109;
+constexpr UINT kItemNewSeparator = 1110;
 constexpr UINT kItemMoveBase = 2000;
 
 constexpr UINT kMainNewCustom = 3001;

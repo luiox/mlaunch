@@ -281,7 +281,7 @@ void ListController::RenderItems() {
             name->SetText(launcher::util::Utf8ToWide(item.name).c_str());
             name->SetAttribute(_T("padding"), _T("10,0,0,0"));
             name->SetTextColor(0xFF909090);
-            name->SetTextStyle(DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            name->SetTextStyle(DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
             row->Add(name);
 
             owner_.items_list_->Add(row);

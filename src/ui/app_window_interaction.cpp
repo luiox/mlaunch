@@ -599,15 +599,21 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
             return 0;
         }
 
-        const bool over_item = SelectListRowFromPoint(items_list_, item_ids_, client_point, &selected_item_id_);
-        if (over_item) {
-            const int index = items_list_ != nullptr ? items_list_->GetCurSel() : -1;
-            if (index >= 0 && index < static_cast<int>(item_group_ids_.size())) {
-                selected_item_group_id_ = item_group_ids_[index];
+        if (items_list_) {
+            const RECT bounds = items_list_->GetPos();
+            if (::PtInRect(&bounds, client_point)) {
+                const int index = HitTestListIndex(items_list_, client_point);
+                if (index >= 0) SelectItemByIndex(index);
+                else {
+                    // An empty-area click must not target a previously selected row.
+                    items_list_->SelectItem(-1, false);
+                    selected_item_id_.clear();
+                    selected_item_group_id_.clear();
+                }
+                ShowItemContextMenu(screen_point);
+                bHandled = TRUE;
+                return 0;
             }
-            ShowItemContextMenu(screen_point);
-            bHandled = TRUE;
-            return 0;
         }
 
         // 非列表区域（标题栏/空白处）：打开主菜单。

@@ -124,7 +124,9 @@ private:
     void CloseItemDialog();
     void OpenSettingsDialog();
     void CloseSettingsDialog();
-    /** @brief 主菜单"新建项目"的系统条目预设（计算机/控制面板/回收站/注销/关机/重启/空项目）。 */
+    // Empty anchor appends. Otherwise insert before the clicked row or edit it in place.
+    void EditSeparator(std::string group_id, std::string anchor = {}, bool edit = false);
+    /** @brief 主菜单"新建项目"的系统条目预设。 */
     void AddPresetSystemItem(UINT command_id);
     /** @brief 切换锁定布局（禁窗口拖动/缩放/拖拽重排），立即生效并持久化。 */
     void ToggleLayoutLock();
