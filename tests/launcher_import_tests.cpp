@@ -173,6 +173,44 @@ TEST_F(ImportTest, JsonBackupsWithUnicodeBomKeepLegacyBlankRows) {
     }
 }
 
+TEST_F(ImportTest, SameTargetShortcutsAndRepeatedHeadersSurviveLegacyMergeAndReimport) {
+    core::LauncherBackend backend(base, root / "legacy", nullptr, nullptr);
+    std::string error;
+    ASSERT_TRUE(backend.Load(&error)) << error;
+    Write(R"({"Common":[{"Name":"----Tools----"},{"Name":"A","TargetPath":"C:\\app.exe","Count":7},
+                         {"Name":"----Tools----"},{"Name":"B","TargetPath":"C:\\app.exe","Count":2}]})");
+    for (int pass = 0; pass < 2; ++pass) {
+        auto plan = backend.PreviewImport(input, &error);
+        ASSERT_TRUE(plan) << error;
+        EXPECT_EQ(plan->added, pass ? 0u : 4u);
+        EXPECT_EQ(plan->matched, pass ? 4u : 0u);
+        ASSERT_TRUE(backend.ApplyImport(*plan, false, &error)) << error;
+        const auto& items = backend.Data().groups.front().items;
+        ASSERT_EQ(items.size(), 4u);
+        EXPECT_EQ(items[1].name, "A"); EXPECT_EQ(items[1].launch_count, 7u);
+        EXPECT_EQ(items[3].name, "B"); EXPECT_EQ(items[3].launch_count, 2u);
+    }
+}
+
+TEST_F(ImportTest, V2ReservesExactIdsBeforePairingEquivalentPaths) {
+    core::LauncherBackend backend(base, root / "legacy", nullptr, nullptr);
+    std::string error;
+    ASSERT_TRUE(backend.Load(&error)) << error;
+    Write(R"({"version":2,"groups":[{"id":"g","name":"Tools","items":[{"id":"b","name":"B","targetPath":"app.exe"}]}]})");
+    auto initial = backend.PreviewImport(input, &error);
+    ASSERT_TRUE(initial) << error;
+    ASSERT_TRUE(backend.ApplyImport(*initial, true, &error)) << error;
+    Write(R"({"version":2,"groups":[{"id":"g","name":"Tools","items":[
+      {"id":"a","name":"A","targetPath":"app.exe"},{"id":"b","name":"B","targetPath":"app.exe"}]}]})");
+    auto plan = backend.PreviewImport(input, &error);
+    ASSERT_TRUE(plan) << error;
+    EXPECT_EQ(plan->added, 1u); EXPECT_EQ(plan->matched, 1u);
+    ASSERT_TRUE(backend.ApplyImport(*plan, false, &error)) << error;
+    auto again = backend.PreviewImport(input, &error);
+    ASSERT_TRUE(again) << error;
+    EXPECT_EQ(again->added, 0u); EXPECT_EQ(again->matched, 2u);
+}
+
 TEST_F(ImportTest, RejectsBinaryOrTruncatedBackupWithoutWriting) {
     core::LauncherBackend backend(base, root / "legacy", nullptr, nullptr);
     std::string error;

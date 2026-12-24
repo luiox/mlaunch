@@ -166,12 +166,8 @@ std::optional<ImportPlan> LauncherBackend::BuildImportPlan(const std::filesystem
         return key;
     };
     using Key = std::tuple<std::string, std::string, std::string, std::string>;
-    auto mergeKey = [&](const LaunchItem& item, std::size_t& blank_number) -> Key {
-        // Legacy spacers have no ID. Match by occurrence within the group so merging
-        // preserves multiple spacers but re-importing the same layout stays idempotent.
-        if (plan.legacy && item.item_type == "separator" && item.name.empty())
-            return {"blank", std::to_string(++blank_number), "", ""};
-        // Repeated blank rows are distinct spacers in a v2 layout.
+    auto mergeKey = [&](const LaunchItem& item) -> Key {
+        // v2 spacers have stable IDs. Legacy rows are paired in source order below.
         if (!plan.legacy && item.item_type == "separator" && item.name.empty()) return {"blank", item.id, "", ""};
         if (item.item_type == "separator") return {"separator", item.name, "", ""};
         if (item.target_path.empty()) return {"empty", item.id, "", ""};
@@ -197,25 +193,29 @@ std::optional<ImportPlan> LauncherBackend::BuildImportPlan(const std::filesystem
             }
             plan.merged.groups.push_back(std::move(g)); target = &plan.merged.groups.back();
         }
-        // Store indices, not pointers: appending can reallocate target->items.
-        std::map<Key, std::size_t> index;
-        std::size_t existing_blanks = 0, incoming_blanks = 0;
-        for (std::size_t i = 0; i < target->items.size(); ++i)
-            index.emplace(mergeKey(target->items[i], existing_blanks), i);
+        // Each local row may satisfy at most one import row. Reserve v2 ID matches
+        // first, then pair equal keys in order; never match a row just appended.
+        std::map<Key, std::vector<std::size_t>> available;
+        for (std::size_t i = target->items.size(); i > 0; --i) {
+            const auto& local = target->items[i - 1];
+            if (plan.legacy || !item_ids.count(local.id)) available[mergeKey(local)].push_back(i - 1);
+        }
         for (const auto& item : incoming.items) {
             ++plan.total;
             if (!plan.legacy && used_items.count(item.id)) {
                 ++plan.matched;
                 continue;
             }
-            auto inserted = index.emplace(mergeKey(item, incoming_blanks), target->items.size());
-            if (inserted.second) {
+            auto found = available.find(mergeKey(item));
+            if (found == available.end() || found->second.empty()) {
                 target->items.push_back(item);
                 ++plan.added;
             } else {
                 ++plan.matched;
+                const auto index = found->second.back();
+                found->second.pop_back();
                 if (plan.legacy) {
-                    auto& match = target->items[inserted.first->second];
+                    auto& match = target->items[index];
                     match.launch_count = item.launch_count;
                     if (!item.name.empty()) match.name = item.name;
                 }
