@@ -133,6 +133,20 @@ bool LauncherBackend::UndoLastDelete(std::string* error) {
     return SaveData(error);
 }
 
+namespace {
+// A separator belongs to the layout, not to the sortable applications on either side.
+template <class Compare>
+void SortSections(std::vector<LaunchItem>& items, Compare compare) {
+    auto first = items.begin();
+    for (auto it = items.begin(); it != items.end(); ++it) {
+        if (it->item_type != "separator") continue;
+        std::stable_sort(first, it, compare);
+        first = it + 1;
+    }
+    std::stable_sort(first, items.end(), compare);
+}
+} // namespace
+
 bool LauncherBackend::SortGroupItemsByName(const std::string& group_id, std::string* error) {
     if (!EnsureLoaded(error)) {
         return false;
@@ -148,14 +162,18 @@ bool LauncherBackend::SortGroupItemsByName(const std::string& group_id, std::str
         return false;
     }
 
-    // stable_sort：同名条目（如分隔条）保持原有相对顺序。
-    std::stable_sort(group->items.begin(), group->items.end(),
+    auto original = group->items;
+    SortSections(group->items,
         [](const LaunchItem& lhs, const LaunchItem& rhs) {
             return ToLowerAscii(lhs.name) < ToLowerAscii(rhs.name);
         });
 
+    if (!SaveData(error)) {
+        group->items.swap(original);
+        return false;
+    }
     AppendJournal("sort_group", "id=" + group->id + " name=" + group->name + " count=" + std::to_string(group->items.size()));
-    return SaveData(error);
+    return true;
 }
 
 bool LauncherBackend::SortGroupItemsByLaunchCount(const std::string& group_id, std::string* error) {
@@ -174,13 +192,18 @@ bool LauncherBackend::SortGroupItemsByLaunchCount(const std::string& group_id, s
     }
 
     // stable_sort 降序：次数相同的条目保持原有相对顺序。
-    std::stable_sort(group->items.begin(), group->items.end(),
+    auto original = group->items;
+    SortSections(group->items,
         [](const LaunchItem& lhs, const LaunchItem& rhs) {
             return lhs.launch_count > rhs.launch_count;
         });
 
+    if (!SaveData(error)) {
+        group->items.swap(original);
+        return false;
+    }
     AppendJournal("sort_group_by_count", "id=" + group->id + " name=" + group->name + " count=" + std::to_string(group->items.size()));
-    return SaveData(error);
+    return true;
 }
 
 bool LauncherBackend::SetItemEnabled(const std::string& group_id, const std::string& item_id, bool enabled, std::string* error) {
@@ -515,10 +538,21 @@ bool LauncherBackend::UpsertItem(const std::string& group_id, const ItemInput& i
     item.enabled = input.enabled.value_or(item.enabled);
     if (settings_.auto_relative_paths) MakePortable(item, app_dir_);
     const auto detail = "id=" + item.id + " name=" + item.name + " group=" + group->name;
-    if (adding) items.push_back(std::move(item));
-    else std::swap(*found, item);
+    if (adding) {
+        auto pos = items.end();
+        if (!input.insert_before_id.empty()) {
+            pos = std::find_if(items.begin(), items.end(), [&](const auto& row) { return row.id == input.insert_before_id; });
+            if (pos == items.end()) {
+                SetError(error, "insertion anchor not found");
+                return false;
+            }
+        }
+        found = items.insert(pos, std::move(item));
+    } else {
+        std::swap(*found, item);
+    }
     if (!SaveData(error)) {
-        if (adding) items.pop_back();
+        if (adding) items.erase(found);
         else std::swap(*found, item);
         return false;
     }

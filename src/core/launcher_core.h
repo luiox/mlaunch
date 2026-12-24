@@ -110,6 +110,8 @@ struct ItemInput {
     std::string working_dir;
     std::optional<bool> enabled;
     std::string alias;
+    // For new rows only. An empty anchor appends at the end of the group.
+    std::string insert_before_id;
 };
 
     /** @brief Result returned by Launch operation. */

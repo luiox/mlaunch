@@ -146,6 +146,8 @@ std::optional<ImportPlan> LauncherBackend::BuildImportPlan(const std::filesystem
     };
     using Key = std::tuple<std::string, std::string, std::string, std::string>;
     auto mergeKey = [&](const LaunchItem& item) -> Key {
+        // Repeated blank rows are distinct spacers in a v2 layout.
+        if (!plan.legacy && item.item_type == "separator" && item.name.empty()) return {"blank", item.id, "", ""};
         if (item.item_type == "separator") return {"separator", item.name, "", ""};
         if (item.target_path.empty()) return {"empty", item.id, "", ""};
         return {"app", pathKey(item.target_path), item.arguments, pathKey(item.working_dir)};

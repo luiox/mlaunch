@@ -808,6 +808,65 @@ TEST(BackendTest, SortGroupItemsByLaunchCountDescendingStable) {
     EXPECT_EQ(group->items[2].name, "B"); // 0
 }
 
+TEST(BackendTest, BlankAndTitledSeparatorsStayInPlaceAcrossSortingEditingAndReload) {
+    const auto base = MakeTempDir("sections");
+    const auto legacy = MakeTempDir("sections_legacy");
+    FakeLaunchExecutor executor;
+    core::LauncherBackend b(base, legacy, &executor, nullptr);
+    std::string error;
+    ASSERT_TRUE(b.Load(&error)) << error;
+    const auto gid = b.AddGroup("PCB", &error);
+    for (auto name : {"Zulu", "Mike", "Beta", "Alpha"}) {
+        ASSERT_TRUE(b.UpsertItem(gid, MakeItemInput(name, name), &error));
+    }
+    const auto* group = FindGroupById(b, gid);
+    ASSERT_NE(group, nullptr);
+    core::ItemInput separator;
+    separator.item_type = "separator";
+    separator.name = u8"----PCB绘制工具----";
+    separator.insert_before_id = group->items[2].id;
+    ASSERT_TRUE(b.UpsertItem(gid, separator, &error));
+    const auto title_id = group->items[2].id;
+    EXPECT_EQ(group->items[2].name, separator.name);
+    EXPECT_FALSE(b.Launch(gid, title_id, &error).ok);
+    EXPECT_TRUE(executor.launched.empty());
+    separator.insert_before_id = "missing";
+    EXPECT_FALSE(b.UpsertItem(gid, separator, &error));
+    ASSERT_EQ(group->items.size(), 5u);
+    separator.insert_before_id.clear();
+    separator.name.clear();
+    ASSERT_TRUE(b.UpsertItem(gid, separator, &error));
+    ASSERT_TRUE(b.UpsertItem(gid, separator, &error));
+    ASSERT_TRUE(b.SortGroupItemsByName(gid, &error));
+    EXPECT_EQ(group->items[0].name, "Mike");
+    EXPECT_EQ(group->items[2].id, title_id);
+    EXPECT_EQ(group->items[3].name, "Alpha");
+    const auto beta = group->items[4].id;
+    ASSERT_TRUE(b.Launch(gid, beta, &error).ok) << error;
+    ASSERT_TRUE(b.SortGroupItemsByLaunchCount(gid, &error));
+    EXPECT_EQ(group->items[2].id, title_id);
+    EXPECT_EQ(group->items[3].id, beta);
+    separator.id = title_id;
+    separator.name = u8"绘图";
+    ASSERT_TRUE(b.UpsertItem(gid, separator, &error));
+    core::LauncherBackend reopened(base, legacy, nullptr, nullptr);
+    ASSERT_TRUE(reopened.Load(&error));
+    group = FindGroupById(reopened, gid);
+    ASSERT_NE(group, nullptr);
+    ASSERT_EQ(group->items.size(), 7u);
+    EXPECT_EQ(group->items[2].name, separator.name);
+    EXPECT_EQ(group->items[2].item_type, "separator");
+    EXPECT_TRUE(group->items[5].name.empty());
+    EXPECT_EQ(group->items[6].item_type, "separator");
+    core::LauncherBackend fresh(MakeTempDir("sections_merge"), legacy, nullptr, nullptr);
+    ASSERT_TRUE(fresh.Load(&error));
+    auto plan = fresh.PreviewImport(base / "launcher.v2.json", &error);
+    ASSERT_TRUE(plan) << error;
+    ASSERT_TRUE(fresh.ApplyImport(*plan, false, &error));
+    ASSERT_NE(FindGroupById(fresh, gid), nullptr);
+    EXPECT_EQ(FindGroupById(fresh, gid)->items.size(), 7u);
+}
+
 TEST(BackendTest, SortGroupItemsByNameIsCaseInsensitiveAndJournaled) {
     const auto legacy = MakeTempDir("legacy_sort");
     const auto base = MakeTempDir("base_sort");
