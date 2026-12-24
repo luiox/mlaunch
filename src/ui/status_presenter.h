@@ -8,6 +8,7 @@
 class StatusPresenter {
 public:
     void Bind(DuiLib::CLabelUI* status_label, HWND host, UINT_PTR timer_id);
+    void SetEnabled(bool enabled);
     void Hide();
     void Info(const std::string& text);
     void Warn(const std::string& text);
@@ -19,4 +20,5 @@ private:
     DuiLib::CLabelUI* status_label_ = nullptr;
     HWND host_ = nullptr;
     UINT_PTR timer_id_ = 0;
+    bool enabled_ = true;
 };

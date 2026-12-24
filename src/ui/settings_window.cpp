@@ -238,6 +238,8 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     appui::StyleScrollbars(page_behavior);
     content->Add(page_behavior);
     hide_check_ = make_check_row(page_behavior, _T("settings_hide_check"), _T("启动条目后最小化窗口"), draft_.execute_hide);
+    notifications_check_ = make_check_row(page_behavior, _T("settings_notifications_check"), _T("显示操作提示"), draft_.show_notifications);
+    confirm_reorder_check_ = make_check_row(page_behavior, _T("settings_confirm_reorder_check"), _T("调整顺序前确认"), draft_.confirm_reorder);
     dblclick_check_ = make_check_row(page_behavior, _T("settings_dblclick_check"), _T("双击启动（关闭后单击启动）"), draft_.double_click_launch);
     closemin_check_ = make_check_row(page_behavior, _T("settings_closemin_check"), _T("点关闭时最小化，从菜单退出"), draft_.close_minimize);
     lock_position_check_ = make_check_row(page_behavior, _T("settings_lock_position_check"), _T("锁定窗口位置"), draft_.locked || draft_.lock_position);
@@ -444,6 +446,8 @@ void SettingsWindow::Confirm() {
     // 控件状态在确认时统一读取；CheckBoxUI::Activate 先通知后翻转，
     // CLICK 通知里读 IsChecked 拿到的是旧值（与其它字段同风格）。
     next.execute_hide = hide_check_->IsChecked();
+    next.show_notifications = notifications_check_->IsChecked();
+    next.confirm_reorder = confirm_reorder_check_->IsChecked();
     next.autorun = autorun_check_->IsChecked();
     next.start_hidden = starthidden_check_->IsChecked();
     next.close_minimize = closemin_check_->IsChecked();

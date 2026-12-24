@@ -68,6 +68,8 @@ struct ImportPlan {
 struct Settings {
     std::string hotkey = "Alt+1";
     bool execute_hide = true;
+    bool show_notifications = true;
+    bool confirm_reorder = true;
     /// 锁定布局：禁用窗口拖动/缩放、分隔条与列表拖拽重排。
     bool locked = false; // legacy aggregate; true only when all three switches are on
     bool lock_position = false;

@@ -9,6 +9,11 @@ void StatusPresenter::Bind(DuiLib::CLabelUI* status_label, HWND host, UINT_PTR t
     timer_id_ = timer_id;
 }
 
+void StatusPresenter::SetEnabled(bool enabled) {
+    enabled_ = enabled;
+    if (!enabled_) Hide();
+}
+
 void StatusPresenter::Hide() {
     if (host_ != nullptr && timer_id_ != 0) {
         ::KillTimer(host_, timer_id_);
@@ -19,7 +24,7 @@ void StatusPresenter::Hide() {
 }
 
 void StatusPresenter::Show(unsigned long color, const std::string& text) {
-    if (status_label_ == nullptr) {
+    if (!enabled_ || status_label_ == nullptr) {
         return;
     }
     status_label_->SetText(launcher::util::Utf8ToWide(text).c_str());

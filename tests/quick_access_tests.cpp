@@ -166,4 +166,39 @@ TEST_F(QuickAccessTest, V2ImportValidatesAndPreservesFields) {
     }
 }
 
+TEST_F(QuickAccessTest, NotificationAndReorderSettingsDefaultForOlderConfigs) {
+    const char* configs[] = {
+        R"({})",
+        R"({"showNotifications":false})",
+        R"({"confirmReorder":false})",
+    };
+    for (int i = 0; i < 3; ++i) {
+        {
+            std::ofstream file(base / "nassistant.settings.json", std::ios::binary | std::ios::trunc);
+            ASSERT_TRUE(file.is_open());
+            file << configs[i];
+            ASSERT_TRUE(file.good());
+        }
+        backend = std::make_unique<core::LauncherBackend>(base, base / L"legacy", &executor, nullptr);
+        ASSERT_TRUE(backend->Load(&error)) << error;
+        EXPECT_EQ(backend->CurrentSettings().show_notifications, i != 1);
+        EXPECT_EQ(backend->CurrentSettings().confirm_reorder, i != 2);
+    }
+}
+
+TEST_F(QuickAccessTest, NotificationAndReorderSettingsSurviveReload) {
+    for (bool notifications : {false, true}) {
+        for (bool confirm : {false, true}) {
+            auto settings = backend->CurrentSettings();
+            settings.show_notifications = notifications;
+            settings.confirm_reorder = confirm;
+            ASSERT_TRUE(backend->UpdateSettings(settings, &error)) << error;
+            backend = std::make_unique<core::LauncherBackend>(base, base / L"legacy", &executor, nullptr);
+            ASSERT_TRUE(backend->Load(&error)) << error;
+            EXPECT_EQ(backend->CurrentSettings().show_notifications, notifications);
+            EXPECT_EQ(backend->CurrentSettings().confirm_reorder, confirm);
+        }
+    }
+}
+
 } // namespace

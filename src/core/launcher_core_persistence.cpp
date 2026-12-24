@@ -179,6 +179,8 @@ bool LauncherBackend::Load(std::string* error) {
             const auto& root = doc.root();
             settings_.hotkey = GetStr(root, "hotkey", std::string("Alt+1"));
             settings_.execute_hide = GetBool(root, "executeHide", true);
+            settings_.show_notifications = GetBool(root, "showNotifications", true);
+            settings_.confirm_reorder = GetBool(root, "confirmReorder", true);
             const bool legacy_lock = GetBool(root, "locked", false);
             settings_.lock_position = GetBool(root, "lockPosition", legacy_lock);
             settings_.lock_size = GetBool(root, "lockSize", legacy_lock);
@@ -267,6 +269,8 @@ bool LauncherBackend::SaveSettings(std::string* error) const {
     ca::json::JsonValue root = ca::json::JsonValue::make_object();
     SetStr(root, arena, "hotkey", settings_.hotkey);
     SetBool(root, arena, "executeHide", settings_.execute_hide);
+    SetBool(root, arena, "showNotifications", settings_.show_notifications);
+    SetBool(root, arena, "confirmReorder", settings_.confirm_reorder);
     SetBool(root, arena, "locked", settings_.locked);
     SetBool(root, arena, "lockPosition", settings_.lock_position);
     SetBool(root, arena, "lockSize", settings_.lock_size);

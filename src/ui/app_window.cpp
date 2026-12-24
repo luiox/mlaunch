@@ -320,6 +320,7 @@ LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
 
     // 先加载数据与设置，RestoreUiState 才能用设置里的默认分组栏宽度。
     LoadBackendData();
+    status_.SetEnabled(backend_.CurrentSettings().show_notifications);
     RestoreUiState();
     RegisterConfiguredHotkey();
     SyncTray();
@@ -705,6 +706,7 @@ void AppWindow::CloseItemDialog() {
 }
 
 void AppWindow::ApplySettings(const core::Settings& previous) {
+    status_.SetEnabled(backend_.CurrentSettings().show_notifications);
     RegisterConfiguredHotkey();
     SyncTray();
     ApplyAutorunRegistry(backend_.CurrentSettings().autorun);
