@@ -78,7 +78,7 @@ target("mlaunch")
     add_defines("UNICODE", "_UNICODE", "WIN32", "_WINDOWS", "UILIB_STATIC")
     add_includedirs("src/ui", {public = true})
 
-    add_files("src/ui/*.cpp")
+    add_files("src/ui/*.cpp", "src/ui/preview.rc")
     add_headerfiles("src/ui/*.h")
     add_packages("nlohmann_json")
     if duilib_src ~= "" then
@@ -124,7 +124,7 @@ target("core_tests")
     end
 
     add_defines("UNICODE", "_UNICODE", "WIN32", "_WINDOWS")
-    add_files("tests/core_tests.cpp", "tests/window_layout_tests.cpp")
+    add_files("tests/*.cpp")
     add_packages("gtest")
     add_deps("mlaunch-core")
     add_syslinks("advapi32")

@@ -123,6 +123,7 @@ bool LauncherBackend::Load(std::string* error) {
                             item.name = GetStr(ji, "name", std::string());
                             item.target_path = GetStr(ji, "targetPath", std::string());
                             item.icon_location = GetStr(ji, "iconLocation", std::string());
+                            item.alias = GetStr(ji, "alias", std::string());
                             item.working_dir = GetStr(ji, "workingDir", std::string());
                             item.arguments = GetStr(ji, "arguments", std::string());
                             item.launch_count = GetU64(ji, "launchCount", 0);
@@ -216,6 +217,9 @@ bool LauncherBackend::Load(std::string* error) {
             settings_.autorun = GetBool(root, "autorun", false);
             settings_.start_hidden = GetBool(root, "startHidden", false);
             settings_.close_minimize = GetBool(root, "closeMinimize", false);
+            settings_.auto_relative_paths = GetBool(root, "autoRelativePaths", false);
+            settings_.tray_icon = GetBool(root, "trayIcon", true);
+            settings_.follow_cursor = GetBool(root, "followCursor", false);
             settings_.double_click_launch = GetBool(root, "doubleClickLaunch", false);
             settings_.backup_rolling_count = static_cast<int>(GetInt(root, "backupRollingCount", 5));
             settings_.backup_daily_days = static_cast<int>(GetInt(root, "backupDailyDays", 30));
@@ -261,6 +265,7 @@ std::string LauncherBackend::SerializeCurrentData() const {
             SetStr(ji, arena, "name", i.name);
             SetStr(ji, arena, "targetPath", i.target_path);
             SetStr(ji, arena, "iconLocation", i.icon_location);
+            SetStr(ji, arena, "alias", i.alias);
             SetStr(ji, arena, "workingDir", i.working_dir);
             SetStr(ji, arena, "arguments", i.arguments);
             SetInt(ji, arena, "launchCount", static_cast<std::int64_t>(i.launch_count));
@@ -292,6 +297,9 @@ bool LauncherBackend::SaveSettings(std::string* error) const {
     SetBool(root, arena, "autorun", settings_.autorun);
     SetBool(root, arena, "startHidden", settings_.start_hidden);
     SetBool(root, arena, "closeMinimize", settings_.close_minimize);
+    SetBool(root, arena, "autoRelativePaths", settings_.auto_relative_paths);
+    SetBool(root, arena, "trayIcon", settings_.tray_icon);
+    SetBool(root, arena, "followCursor", settings_.follow_cursor);
     SetBool(root, arena, "doubleClickLaunch", settings_.double_click_launch);
     SetF64(root, arena, "backupRollingCount", static_cast<double>(settings_.backup_rolling_count));
     SetF64(root, arena, "backupDailyDays", static_cast<double>(settings_.backup_daily_days));
@@ -517,7 +525,11 @@ bool LauncherBackend::UpdateSettings(const Settings& settings, std::string* erro
     next.backup_rolling_count = std::clamp(next.backup_rolling_count, 2, 20);
     next.backup_daily_days = std::clamp(next.backup_daily_days, 3, 90);
 
-    settings_ = std::move(next);
+    std::swap(settings_, next);
+    if (!SaveSettings(error)) {
+        std::swap(settings_, next);
+        return false;
+    }
 
     AppendJournal("update_settings",
         "hotkey=" + settings_.hotkey +
@@ -530,7 +542,7 @@ bool LauncherBackend::UpdateSettings(const Settings& settings, std::string* erro
         " double_click=" + (settings_.double_click_launch ? "1" : "0") +
         " backups=" + std::to_string(settings_.backup_rolling_count) + "/" + std::to_string(settings_.backup_daily_days) +
         " panel_width=" + std::to_string(static_cast<int>(settings_.group_panel_width)));
-    return SaveSettings(error);
+    return true;
 }
 
 std::vector<BackupEntry> LauncherBackend::ListBackups() const {

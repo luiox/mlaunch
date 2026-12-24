@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <set>
 #include <tuple>
 
@@ -1022,8 +1023,8 @@ TEST(BackendTest, ConvertItemPathsRoundTripAndIdempotent) {
         std::string expected_relative;
     };
     const Case cases[] = {
-        {"in-app-dir", "D:\\Apps\\mlaunch\\tools\\tool.exe", "%pr%\\tools\\tool.exe"},
-        {"app-dir-root", "D:\\Apps\\mlaunch\\portable.exe", "%pr%\\portable.exe"},
+        {"in-app-dir", "D:\\Apps\\mlaunch\\tools\\tool.exe", "%rp%\\tools\\tool.exe"},
+        {"app-dir-root", "D:\\Apps\\mlaunch\\portable.exe", "%rp%\\portable.exe"},
         {"same-drive", "D:\\Utils\\helper.exe", "%cr%Utils\\helper.exe"},
         {"other-drive", "C:\\Windows\\notepad.exe", "C:\\Windows\\notepad.exe"}, // 不同盘不动
         {"already-relative", "%pr%\\x.exe", "%pr%\\x.exe"},                     // 幂等
@@ -1050,7 +1051,7 @@ TEST(BackendTest, ConvertItemPathsRoundTripAndIdempotent) {
             }
         }
         if (i.name == "in-app-dir") {
-            EXPECT_EQ(i.working_dir, "%pr%\\work") << i.name;
+            EXPECT_EQ(i.working_dir, "%rp%\\work") << i.name;
         }
     }
 
@@ -1066,6 +1067,7 @@ TEST(BackendTest, ConvertItemPathsRoundTripAndIdempotent) {
         if (i.name == "app-dir-root") EXPECT_EQ(i.target_path, "D:\\Apps\\mlaunch\\portable.exe");
         if (i.name == "same-drive") EXPECT_EQ(i.target_path, "D:\\Utils\\helper.exe");
         if (i.name == "other-drive") EXPECT_EQ(i.target_path, "C:\\Windows\\notepad.exe");
+        if (i.name == "already-relative") EXPECT_EQ(i.target_path, "D:\\Apps\\mlaunch\\x.exe");
     }
 
     // icon_location 同样参与转换（前四个条目转回相对 + IconCase 新增 = 5）。
@@ -1079,8 +1081,208 @@ TEST(BackendTest, ConvertItemPathsRoundTripAndIdempotent) {
     ASSERT_NE(tools_icon, nullptr);
     for (const auto& i : tools_icon->items) {
         if (i.name == "IconCase") {
-            EXPECT_EQ(i.target_path, "%pr%\\app.exe");
-            EXPECT_EQ(i.icon_location, "%pr%\\icons\\app.ico");
+            EXPECT_EQ(i.target_path, "%rp%\\app.exe");
+            EXPECT_EQ(i.icon_location, "%rp%\\icons\\app.ico");
         }
     }
+}
+
+
+TEST(BackendTest, PathPreviewReportsEveryChangedFieldWithoutMutation) {
+    const auto legacy = MakeTempDir("legacy_path_preview");
+    const auto base = MakeTempDir("base_path_preview");
+    core::LauncherBackend b(base, legacy, nullptr, nullptr);
+    std::string error;
+    ASSERT_TRUE(b.Load(&error)) << error;
+    b.SetAppDir("D:\\Apps\\mlaunch");
+    const auto gid = b.AddGroup("Tools", &error);
+    ASSERT_FALSE(gid.empty()) << error;
+
+    auto item = MakeItemInput("Preview", "D:\\Apps\\mlaunch\\tool.exe");
+    item.icon_location = "D:\\Apps\\mlaunch\\icons.dll,-3";
+    item.working_dir = "D:\\Data";
+    item.arguments = "--file D:\\Apps\\mlaunch\\data.txt";
+    item.alias = "preview-alias";
+    ASSERT_TRUE(b.UpsertItem(gid, item, &error)) << error;
+    const auto data_path = base / "launcher.v2.json";
+    const auto read_data = [&]() {
+        std::ifstream in(data_path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    };
+    const auto before_disk = read_data();
+    const auto before_backups = b.ListBackups().size();
+    const auto preview = b.PreviewItemPaths(true, &error);
+    ASSERT_TRUE(preview.has_value()) << error;
+    EXPECT_EQ(preview->items, 1u);
+    EXPECT_EQ(preview->app_paths, 2u);
+    EXPECT_EQ(preview->drive_paths, 1u);
+    ASSERT_EQ(preview->changes.size(), 3u);
+    const auto has_change = [&](const std::string& before, const std::string& after) {
+        std::size_t matches = 0;
+        for (const auto& change : preview->changes)
+            if (change.before == before && change.after == after) ++matches;
+        return matches;
+    };
+    EXPECT_EQ(has_change(item.target_path, "%rp%\\tool.exe"), 1u);
+    EXPECT_EQ(has_change(item.icon_location, "%rp%\\icons.dll,-3"), 1u);
+    EXPECT_EQ(has_change(item.working_dir, "%cr%Data"), 1u);
+    const auto* group = FindGroupById(b, gid);
+    ASSERT_NE(group, nullptr);
+    ASSERT_EQ(group->items.size(), 1u);
+    EXPECT_EQ(group->items[0].target_path, item.target_path);
+    EXPECT_EQ(group->items[0].icon_location, item.icon_location);
+    EXPECT_EQ(group->items[0].working_dir, item.working_dir);
+    EXPECT_EQ(group->items[0].arguments, item.arguments);
+    EXPECT_EQ(group->items[0].alias, item.alias);
+    EXPECT_EQ(read_data(), before_disk);
+    EXPECT_EQ(b.ListBackups().size(), before_backups);
+    EXPECT_EQ(b.ConvertItemPaths(true, &error), 1) << error;
+    group = FindGroupById(b, gid);
+    ASSERT_NE(group, nullptr);
+    EXPECT_EQ(group->items[0].arguments, item.arguments);
+    EXPECT_EQ(group->items[0].alias, item.alias);
+}
+
+TEST(BackendTest, AutoRelativePathsPersistAndApplyToAddedEditedAndDroppedItems) {
+    const auto legacy = MakeTempDir("legacy_auto_relative");
+    const auto base = MakeTempDir("base_auto_relative");
+    FakeShortcutResolver resolver;
+    core::LauncherBackend b(base, legacy, nullptr, &resolver);
+    std::string error;
+    ASSERT_TRUE(b.Load(&error)) << error;
+    b.SetAppDir("C:\\resolved");
+    EXPECT_FALSE(b.CurrentSettings().auto_relative_paths);
+    const auto gid = b.AddGroup("Tools", &error);
+    ASSERT_FALSE(gid.empty()) << error;
+    auto original = MakeItemInput("Original", "C:\\resolved\\original.exe");
+    original.alias = "old-alias";
+    ASSERT_TRUE(b.UpsertItem(gid, original, &error)) << error;
+    const auto* group = FindGroupById(b, gid);
+    ASSERT_NE(group, nullptr);
+    ASSERT_EQ(group->items.size(), 1u);
+    const auto id = group->items[0].id;
+    EXPECT_EQ(group->items[0].target_path, original.target_path);
+    EXPECT_EQ(group->items[0].alias, original.alias);
+
+    auto settings = b.CurrentSettings();
+    settings.auto_relative_paths = true;
+    ASSERT_TRUE(b.UpdateSettings(settings, &error)) << error;
+    core::LauncherBackend reopened(base, legacy, nullptr, &resolver);
+    ASSERT_TRUE(reopened.Load(&error)) << error;
+    reopened.SetAppDir("C:\\resolved");
+    EXPECT_TRUE(reopened.CurrentSettings().auto_relative_paths);
+    group = FindGroupById(reopened, gid);
+    ASSERT_NE(group, nullptr);
+    ASSERT_EQ(group->items.size(), 1u);
+    EXPECT_EQ(group->items[0].target_path, original.target_path); // enabling is not a bulk conversion
+    EXPECT_EQ(group->items[0].alias, "old-alias");
+
+    original.id = id;
+    original.target_path = "C:\\resolved\\edited.exe";
+    original.icon_location = "C:\\resolved\\icons.dll,2";
+    original.working_dir = "C:\\Data";
+    original.arguments = "--file C:\\resolved\\arg.txt";
+    original.alias = "edited-alias";
+    ASSERT_TRUE(reopened.UpsertItem(gid, original, &error)) << error;
+    auto added = MakeItemInput("Added", "C:\\resolved\\added.exe");
+    added.alias = "new-alias";
+    ASSERT_TRUE(reopened.UpsertItem(gid, added, &error)) << error;
+    ASSERT_EQ(reopened.CreateItemsFromDroppedPaths(gid, {"C:\\drop\\app.lnk"}, &error), 1u) << error;
+    group = FindGroupById(reopened, gid);
+    ASSERT_NE(group, nullptr);
+    ASSERT_EQ(group->items.size(), 3u);
+    EXPECT_EQ(group->items[0].target_path, "%rp%\\edited.exe");
+    EXPECT_EQ(group->items[0].icon_location, "%rp%\\icons.dll,2");
+    EXPECT_EQ(group->items[0].working_dir, "%cr%Data");
+    EXPECT_EQ(group->items[0].arguments, original.arguments);
+    EXPECT_EQ(group->items[0].alias, "edited-alias");
+    EXPECT_EQ(group->items[1].target_path, "%rp%\\added.exe");
+    EXPECT_EQ(group->items[1].alias, "new-alias");
+    EXPECT_EQ(group->items[2].target_path, "%rp%\\target.exe");
+    EXPECT_EQ(group->items[2].arguments, "/resolved-arg");
+    core::LauncherBackend again(base, legacy, nullptr, &resolver);
+    ASSERT_TRUE(again.Load(&error)) << error;
+    group = FindGroupById(again, gid);
+    ASSERT_NE(group, nullptr);
+    ASSERT_EQ(group->items.size(), 3u);
+    EXPECT_EQ(group->items[0].alias, "edited-alias");
+    EXPECT_EQ(group->items[1].alias, "new-alias");
+    settings = again.CurrentSettings();
+    settings.auto_relative_paths = false;
+    ASSERT_TRUE(again.UpdateSettings(settings, &error)) << error;
+    core::LauncherBackend disabled(base, legacy, nullptr, &resolver);
+    ASSERT_TRUE(disabled.Load(&error)) << error;
+    disabled.SetAppDir("C:\\resolved");
+    EXPECT_FALSE(disabled.CurrentSettings().auto_relative_paths);
+    ASSERT_TRUE(disabled.UpsertItem(gid, MakeItemInput("Disabled", "C:\\resolved\\off.exe"), &error)) << error;
+    group = FindGroupById(disabled, gid);
+    ASSERT_NE(group, nullptr);
+    ASSERT_EQ(group->items.size(), 4u);
+    EXPECT_EQ(group->items[3].target_path, "C:\\resolved\\off.exe");
+}
+
+TEST(BackendTest, PathConversionRespectsBoundariesVariablesAndParentSegments) {
+    const auto legacy = MakeTempDir("legacy_path_boundaries");
+    const auto base = MakeTempDir("base_path_boundaries");
+    core::LauncherBackend b(base, legacy, nullptr, nullptr);
+    std::string error;
+    ASSERT_TRUE(b.Load(&error)) << error;
+    b.SetAppDir("D:\\Apps\\mlaunch");
+    const auto gid = b.AddGroup("Tools", &error);
+    ASSERT_FALSE(gid.empty()) << error;
+    struct Case { const char* name; const char* path; const char* expected; };
+    const Case cases[] = {
+        {"app", "D:\\Apps\\mlaunch\\tool.exe", "%rp%\\tool.exe"},
+        {"prefix", "D:\\Apps\\mlaunch2\\tool.exe", "%cr%Apps\\mlaunch2\\tool.exe"},
+        {"drive-root", "D:\\foo.exe", "%cr%foo.exe"},
+        {"other-drive", "C:\\Apps\\mlaunch\\tool.exe", "C:\\Apps\\mlaunch\\tool.exe"},
+        {"variable", "%USERPROFILE%\\tool.exe", "%USERPROFILE%\\tool.exe"},
+        {"embedded-variable", "D:\\Apps\\mlaunch\\%USERNAME%\\tool.exe", "D:\\Apps\\mlaunch\\%USERNAME%\\tool.exe"},
+        {"parent", "D:\\Apps\\mlaunch\\..\\tool.exe", "D:\\Apps\\mlaunch\\..\\tool.exe"},
+        {"old-placeholder", "%pr%\\tool.exe", "%pr%\\tool.exe"},
+    };
+    for (const auto& c : cases) {
+        auto item = MakeItemInput(c.name, c.path);
+        item.icon_location.clear();
+        ASSERT_TRUE(b.UpsertItem(gid, item, &error)) << c.name << ": " << error;
+    }
+    EXPECT_EQ(b.ConvertItemPaths(true, &error), 3) << error;
+    const auto* group = FindGroupById(b, gid);
+    ASSERT_NE(group, nullptr);
+    ASSERT_EQ(group->items.size(), sizeof(cases) / sizeof(cases[0]));
+    for (std::size_t i = 0; i < group->items.size(); ++i)
+        EXPECT_EQ(group->items[i].target_path, cases[i].expected) << cases[i].name;
+    EXPECT_EQ(b.ConvertItemPaths(true, &error), 0) << error;
+}
+
+TEST(BackendTest, BulkConversionFailsWithoutWritableBackupDirectory) {
+    const auto legacy = MakeTempDir("legacy_convert_backup_failure");
+    const auto base = MakeTempDir("base_convert_backup_failure");
+    core::LauncherBackend b(base, legacy, nullptr, nullptr);
+    std::string error;
+    ASSERT_TRUE(b.Load(&error)) << error;
+    b.SetAppDir("D:\\Apps\\mlaunch");
+    const auto gid = b.AddGroup("Tools", &error);
+    ASSERT_FALSE(gid.empty()) << error;
+    ASSERT_TRUE(b.UpsertItem(gid, MakeItemInput("Tool", "D:\\Apps\\mlaunch\\tool.exe"), &error)) << error;
+    // A regular file at the backup-directory path makes directory creation fail,
+    // including when the tests run with elevated privileges.
+    std::error_code ec;
+    std::filesystem::remove_all(base / "backups", ec);
+    ASSERT_FALSE(ec) << ec.message();
+    WriteText(base / "backups", "block directory creation");
+    ASSERT_TRUE(std::filesystem::is_regular_file(base / "backups"));
+    error.clear();
+    EXPECT_LT(b.ConvertItemPaths(true, &error), 0);
+    EXPECT_FALSE(error.empty());
+    const auto* group = FindGroupById(b, gid);
+    ASSERT_NE(group, nullptr);
+    ASSERT_EQ(group->items.size(), 1u);
+    EXPECT_EQ(group->items[0].target_path, "D:\\Apps\\mlaunch\\tool.exe");
+    core::LauncherBackend reopened(base, legacy, nullptr, nullptr);
+    ASSERT_TRUE(reopened.Load(&error)) << error;
+    group = FindGroupById(reopened, gid);
+    ASSERT_NE(group, nullptr);
+    ASSERT_EQ(group->items.size(), 1u);
+    EXPECT_EQ(group->items[0].target_path, "D:\\Apps\\mlaunch\\tool.exe");
 }

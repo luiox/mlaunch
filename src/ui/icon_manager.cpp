@@ -1,4 +1,5 @@
 #include "icon_manager.h"
+#include "portable_path.h"
 
 #include <algorithm>
 #include <fstream>
@@ -15,14 +16,17 @@ IconManager::IconManager(std::filesystem::path base_dir)
 }
 
 std::string IconManager::ParseItemIconSource(const core::LaunchItem& item) const {
-    if (!item.icon_location.empty()) {
-        const auto comma = item.icon_location.find(',');
-        if (comma == std::string::npos) {
-            return item.icon_location;
-        }
-        return item.icon_location.substr(0, comma);
+    const std::string& raw = item.icon_location.empty() ? item.target_path : item.icon_location;
+    static const auto app_dir = core::portable_path::ExecutableDirectory();
+    // A comma is legal in a file name. Only strip a numeric icon resource suffix.
+    auto comma = raw.rfind(',');
+    if (comma != std::string::npos) {
+        auto start = comma + 1;
+        if (start < raw.size() && raw[start] == '-') ++start;
+        if (start == raw.size() || raw.find_first_not_of("0123456789", start) != std::string::npos)
+            comma = std::string::npos;
     }
-    return item.target_path;
+    return core::portable_path::Expand(raw.substr(0, comma), app_dir);
 }
 
 void IconManager::ReplaceAllInPlace(std::string* text, const std::string& from, const std::string& to) {

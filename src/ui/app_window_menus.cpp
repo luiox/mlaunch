@@ -15,10 +15,51 @@
 #include "constants.h"
 #include "list_controller.h"
 #include "logger.h"
+#include "portable_path.h"
+#include "preview_ids.h"
 #include "search_controller.h"
 #include "utils/string_util.h"
 
 using namespace DuiLib;
+
+namespace {
+struct PreviewDialog {
+    const wchar_t* title;
+    std::wstring summary, details;
+    const wchar_t* confirm;
+    const wchar_t* alternative = nullptr;
+
+    static INT_PTR CALLBACK Proc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
+        if (msg == WM_INITDIALOG) {
+            auto& view = *reinterpret_cast<const PreviewDialog*>(lp);
+            ::SetWindowTextW(dialog, view.title);
+            ::SetDlgItemTextW(dialog, IDC_SUMMARY, view.summary.c_str());
+            ::SetDlgItemTextW(dialog, IDC_DETAILS, view.details.c_str());
+            ::SetDlgItemTextW(dialog, IDOK, view.confirm);
+            ::SetDlgItemTextW(dialog, IDCANCEL, L"取消");
+            if (view.alternative) ::SetDlgItemTextW(dialog, IDC_SECONDARY, view.alternative);
+            else {
+                RECT rc{};
+                ::GetWindowRect(::GetDlgItem(dialog, IDC_SECONDARY), &rc);
+                ::MapWindowPoints(nullptr, dialog, reinterpret_cast<POINT*>(&rc), 2);
+                ::ShowWindow(::GetDlgItem(dialog, IDC_SECONDARY), SW_HIDE);
+                ::SetWindowPos(::GetDlgItem(dialog, IDOK), nullptr, rc.left, rc.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+            }
+            ::SetFocus(::GetDlgItem(dialog, IDCANCEL));
+            return FALSE;
+        }
+        if (msg == WM_COMMAND && (LOWORD(wp) == IDOK || LOWORD(wp) == IDC_SECONDARY || LOWORD(wp) == IDCANCEL)) {
+            ::EndDialog(dialog, LOWORD(wp));
+            return TRUE;
+        }
+        return FALSE;
+    }
+    INT_PTR Show(HWND owner) const {
+        return ::DialogBoxParamW(::GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_PREVIEW), owner,
+                                 Proc, reinterpret_cast<LPARAM>(this));
+    }
+};
+} // namespace
 
 void AppWindow::ShowBackupRecoveryMenu() {
     const auto backups = backend_.ListBackups();
@@ -176,8 +217,11 @@ void AppWindow::ShowMainContextMenu(const POINT& screen_point, bool right_align)
     AppendMenuW(menu, MF_STRING | (auto_hide_ ? MF_CHECKED : 0), launcher::constants::command::kMainToggleAutoHide, L"自动隐藏");
 
     HMENU convert_menu = CreatePopupMenu();
-    AppendMenuW(convert_menu, MF_STRING, launcher::constants::command::kMainConvertRelative, L"转为相对路径（便携模式）…");
+    AppendMenuW(convert_menu, MF_STRING, launcher::constants::command::kMainConvertRelative, L"自动分析并转为相对路径…");
     AppendMenuW(convert_menu, MF_STRING, launcher::constants::command::kMainConvertAbsolute, L"转为绝对路径…");
+    AppendMenuW(convert_menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(convert_menu, MF_STRING | (backend_.CurrentSettings().auto_relative_paths ? MF_CHECKED : 0),
+                launcher::constants::command::kMainAutoRelative, L"新增、编辑或拖入时自动转相对路径");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(convert_menu), L"路径转换");
 
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -217,6 +261,14 @@ void AppWindow::ExecuteMainCommand(UINT command_id) {
     case launcher::constants::command::kMainToggleAutoHide:
         ToggleAutoHide();
         return;
+    case launcher::constants::command::kMainAutoRelative: {
+        auto next = backend_.CurrentSettings();
+        next.auto_relative_paths = !next.auto_relative_paths;
+        std::string error;
+        if (!backend_.UpdateSettings(next, &error)) status_.Error("保存设置失败：" + error);
+        else status_.Info(next.auto_relative_paths ? "自动相对路径已开启，已有条目不变" : "自动相对路径已关闭");
+        return;
+    }
     case launcher::constants::command::kMainConvertRelative:
         ConvertItemPathsMenu(true);
         return;
@@ -481,6 +533,12 @@ bool AppWindow::DeleteActiveGroup() {
     return true;
 }
 
+namespace {
+std::wstring ExpandItemTargetPath(AppWindow& window, const std::string& raw_utf8) {
+    return launcher::util::Utf8ToWide(core::portable_path::Expand(raw_utf8, window.backend().AppDir()));
+}
+} // namespace
+
 bool AppWindow::RunSelectedItemAsAdmin() {
     const core::LaunchItem* item = FindSelectedItem();
     if (item == nullptr) {
@@ -492,14 +550,15 @@ bool AppWindow::RunSelectedItemAsAdmin() {
         return false;
     }
 
-    const std::wstring target_w = launcher::util::Utf8ToWide(item->target_path);
-    const std::wstring args_w = launcher::util::Utf8ToWide(item->arguments);
+    const std::wstring target_w = ExpandItemTargetPath(*this, item->target_path);
+    const std::wstring args_w = ExpandItemTargetPath(*this, item->arguments);
+    const std::wstring workdir_w = ExpandItemTargetPath(*this, item->working_dir);
     HINSTANCE instance = ShellExecuteW(
         m_hWnd,
         L"runas",
         target_w.c_str(),
         args_w.empty() ? nullptr : args_w.c_str(),
-        nullptr,
+        workdir_w.empty() ? nullptr : workdir_w.c_str(),
         SW_SHOWNORMAL);
     if (reinterpret_cast<INT_PTR>(instance) <= 32) {
         status_.Error("管理员方式启动失败");
@@ -521,7 +580,7 @@ bool AppWindow::OpenSelectedItemFolder() {
         return false;
     }
 
-    PIDLIST_ABSOLUTE pidl = ILCreateFromPathW(launcher::util::Utf8ToWide(item->target_path).c_str());
+    PIDLIST_ABSOLUTE pidl = ILCreateFromPathW(ExpandItemTargetPath(*this, item->target_path).c_str());
     if (pidl == nullptr) {
         status_.Error("打开所在位置失败");
         return false;
@@ -565,29 +624,6 @@ LRESULT CALLBACK ShellMenuMsgHook(int code, WPARAM wParam, LPARAM lParam) {
     return CallNextHookEx(nullptr, code, wParam, lParam);
 }
 
-// 与 core Launch 一致的路径展开：%pr%=程序目录、%cr%=盘根 + 环境变量。
-std::wstring ExpandItemTargetPath(AppWindow& window, const std::string& raw_utf8) {
-    std::string expanded = raw_utf8;
-    const auto& app_dir = window.backend().AppDir();
-    if (!app_dir.empty()) {
-        const std::string app_dir_text = app_dir.string();
-        const std::string drive_root_text = app_dir.root_path().string();
-        auto replace_all = [&expanded](const std::string& token, const std::string& value) {
-            for (auto pos = expanded.find(token); pos != std::string::npos;
-                 pos = expanded.find(token, pos + value.size())) {
-                expanded.replace(pos, token.size(), value);
-            }
-        };
-        replace_all("%pr%", app_dir_text);
-        replace_all("%cr%", drive_root_text);
-    }
-    wchar_t buffer[MAX_PATH * 2] = {};
-    const std::wstring wide = launcher::util::Utf8ToWide(expanded);
-    if (ExpandEnvironmentStringsW(wide.c_str(), buffer, MAX_PATH * 2) != 0) {
-        return buffer;
-    }
-    return wide;
-}
 
 } // namespace
 
@@ -723,7 +759,7 @@ bool AppWindow::CopySelectedItemPath() {
         return false;
     }
 
-    const std::wstring text = launcher::util::Utf8ToWide(item->target_path);
+    const std::wstring text = ExpandItemTargetPath(*this, item->target_path);
     if (!OpenClipboard(m_hWnd)) {
         status_.Error("复制路径失败");
         return false;
@@ -926,15 +962,26 @@ void AppWindow::ToggleAutoHide() {
 }
 
 void AppWindow::ConvertItemPathsMenu(bool to_relative) {
-    const wchar_t* question = to_relative
-        ? L"将扫描全部条目，把位于程序目录/同盘的路径转换为 %pr%/%cr% 占位符（便携模式）。\n转换前自动创建备份。继续吗？"
-        : L"将扫描全部条目，把 %pr%/%cr% 占位符路径还原为绝对路径。\n转换前自动创建备份。继续吗？";
-    if (MessageBoxW(m_hWnd, question, L"路径转换", MB_ICONQUESTION | MB_YESNO) != IDYES) {
-        return;
-    }
-
     std::string error;
-    const int converted = backend_.ConvertItemPaths(to_relative, &error);
+    const auto plan = backend_.PreviewItemPaths(to_relative, &error);
+    if (!plan) { status_.Error("分析失败：" + error); return; }
+    if (plan->changes.empty()) { status_.Info("没有需要转换的路径"); return; }
+    PreviewDialog view{to_relative ? L"相对路径预览" : L"绝对路径预览",
+        std::to_wstring(plan->items) + L" 个条目，" + std::to_wstring(plan->changes.size()) +
+        L" 个字段。程序目录：" + std::to_wstring(plan->app_paths) + L"，盘根：" +
+        std::to_wstring(plan->drive_paths) + L"。\r\n只改目标、图标和工作目录。转换前自动备份。", {}, L"确认转换"};
+    view.details = L"%rp%  =  " + backend_.AppDir().wstring() + L"\r\n%cr%  =  " +
+        backend_.AppDir().root_path().wstring() + L"\r\n";
+    for (const auto& c : plan->changes) {
+        const auto& group = backend_.Data().groups[c.group];
+        const auto field = c.field == &core::LaunchItem::target_path ? L"目标" :
+            c.field == &core::LaunchItem::icon_location ? L"图标" : L"工作目录";
+        view.details += L"\r\n" + launcher::util::Utf8ToWide(group.name + " / " + group.items[c.item].name) +
+                        L"  ·  " + field + L"\r\n    " + launcher::util::Utf8ToWide(c.before) +
+                        L"\r\n → " + launcher::util::Utf8ToWide(c.after) + L"\r\n";
+    }
+    if (view.Show(m_hWnd) != IDOK) return;
+    const int converted = backend_.ConvertItemPaths(to_relative, &error, &*plan);
     if (converted < 0) {
         status_.Error("路径转换失败：" + error);
         return;
@@ -944,6 +991,6 @@ void AppWindow::ConvertItemPathsMenu(bool to_relative) {
         return;
     }
     RenderItems();
-    status_.Info("已转换 " + std::to_string(converted) + " 条路径"
+    status_.Info("已转换 " + std::to_string(converted) + " 个条目"
         + (to_relative ? "（便携模式）" : "（绝对路径）"));
 }

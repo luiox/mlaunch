@@ -212,131 +212,104 @@ bool LauncherBackend::SetItemEnabled(const std::string& group_id, const std::str
 
 namespace {
 
-constexpr const char* kPrToken = "%pr%";
-constexpr const char* kCrToken = "%cr%";
-
-bool StartsWithNoCase(const std::string& text, const std::string& prefix) {
-    if (text.size() < prefix.size()) {
-        return false;
+// Only convert plain, drive-qualified paths. A parameter string can contain many paths;
+// trying to reinterpret it as a path could change quoting or command semantics.
+std::string ConvertPath(const std::string& text, bool relative, const std::filesystem::path& dir) {
+    if (text.empty() || dir.empty() || !dir.is_absolute()) return text;
+    if (!relative) {
+        if (text.size() < 4) return text;
+        const auto token = text.substr(0, 4);
+        const bool app = !_stricmp(token.c_str(), "%rp%") || !_stricmp(token.c_str(), "%pr%");
+        const bool drive = !_stricmp(token.c_str(), "%cr%") || !_stricmp(token.c_str(), "%rr%");
+        if (!app && !drive) return text;
+        auto base = (app ? dir : dir.root_path()).u8string();
+        if (base.empty()) return text;
+        const bool duplicate = (base.back() == '\\' || base.back() == '/') && text.size() > 4 &&
+                               (text[4] == '\\' || text[4] == '/');
+        return base + text.substr(duplicate ? 5 : 4);
     }
-    return ::_strnicmp(text.c_str(), prefix.c_str(), prefix.size()) == 0;
+    if (text.size() < 3 || text[1] != ':' || (text[2] != '\\' && text[2] != '/') ||
+        text.find_first_of("%\"<>|?*:\r\n", 2) != std::string::npos) return text;
+    auto path = std::filesystem::u8path(text).make_preferred();
+    if (path.root_name().native().size() != 2 || _wcsicmp(path.root_name().c_str(), dir.root_name().c_str())) return text;
+    for (const auto& part : path) if (part == L".." || part == L".") return text;
+    auto base = dir.native();
+    std::replace(base.begin(), base.end(), L'/', L'\\');
+    while (base.size() > 2 && base.back() == L'\\') base.pop_back();
+    const auto& full = path.native();
+    if (full.size() >= base.size() && !_wcsnicmp(full.c_str(), base.c_str(), base.size()) &&
+        (full.size() == base.size() || full[base.size()] == L'\\')) {
+        return "%rp%" + launcher::util::WideToUtf8(full.substr(base.size()));
+    }
+    return "%cr%" + launcher::util::WideToUtf8(full.substr(3));
 }
 
-bool IsDosAbsolutePath(const std::string& path) {
-    return path.size() >= 3 && path[1] == ':' && (path[2] == '\\' || path[2] == '/');
+constexpr std::string LaunchItem::*kPathFields[] = {
+    &LaunchItem::target_path, &LaunchItem::icon_location, &LaunchItem::working_dir
+};
+
+void MakePortable(LaunchItem& item, const std::filesystem::path& dir) {
+    if (item.item_type == "separator") return;
+    for (auto field : kPathFields) item.*field = ConvertPath(item.*field, true, dir);
 }
-
-bool SameDriveNoCase(const std::string& lhs, const std::string& rhs) {
-    return lhs.size() >= 2 && rhs.size() >= 2 && lhs[1] == ':' && rhs[1] == ':'
-        && std::tolower(static_cast<unsigned char>(lhs[0])) == std::tolower(static_cast<unsigned char>(rhs[0]));
-}
-
-/// 单个路径字段的转换；返回 true 表示该字段发生了变化并写出新值。
-bool ConvertOnePath(const std::string& path, bool to_relative, const std::string& app_dir,
-                    const std::string& drive_root, std::string* out) {
-    if (path.empty()) {
-        return false;
-    }
-    if (to_relative) {
-        if (!IsDosAbsolutePath(path) || StartsWithNoCase(path, kPrToken) || StartsWithNoCase(path, kCrToken)) {
-            return false; // 已是占位符形式 / 非绝对路径，幂等跳过
-        }
-        if (StartsWithNoCase(path, app_dir)) {
-            const std::string rest = path.substr(app_dir.size());
-            if (rest.empty()) {
-                *out = kPrToken;
-                return true;
-            }
-            if (rest.front() == '\\' || rest.front() == '/') {
-                *out = std::string(kPrToken) + "\\" + rest.substr(1);
-                return true;
-            }
-            return false; // 程序目录的兄弟路径（前缀恰好同名），不动
-        }
-        if (SameDriveNoCase(path, app_dir)) {
-            const std::string rest = path.substr(2); // 保留 "\xxx" 形式，%cr% 展开即盘根
-            *out = std::string(kCrToken) + (rest.front() == '\\' || rest.front() == '/' ? rest.substr(1) : rest);
-            return true;
-        }
-        return false; // 不同盘，转换无收益
-    }
-
-    if (StartsWithNoCase(path, kPrToken)) {
-        const std::string rest = path.substr(4);
-        if (rest.empty()) {
-            *out = app_dir;
-            return true;
-        }
-        if (rest.front() == '\\' || rest.front() == '/') {
-            *out = app_dir + "\\" + rest.substr(1);
-            return true;
-        }
-    } else if (StartsWithNoCase(path, kCrToken)) {
-        const std::string rest = path.substr(4);
-        if (rest.empty()) {
-            *out = drive_root;
-            return true;
-        }
-        // 存储形式无前导分隔符（%cr% 展开=盘根，自带结尾分隔符）。
-        *out = drive_root + ((rest.front() == '\\' || rest.front() == '/') ? rest.substr(1) : rest);
-        return true;
-    }
-    return false;
-}
-
 } // namespace
 
-int LauncherBackend::ConvertItemPaths(bool to_relative, std::string* error) {
-    if (!EnsureLoaded(error)) {
-        return -1;
-    }
-    if (app_dir_.empty()) {
+std::optional<PathPreview> LauncherBackend::PreviewItemPaths(bool relative, std::string* error) const {
+    if (!EnsureLoaded(error)) return std::nullopt;
+    if (!app_dir_.is_absolute()) {
         SetError(error, "app dir unknown");
-        return -1;
+        return std::nullopt;
     }
-
-    std::error_code ec;
-    const std::string app_dir_text = std::filesystem::absolute(app_dir_, ec).string();
-    const std::string drive_root_text = std::filesystem::absolute(app_dir_, ec).root_path().string();
-    if (app_dir_text.empty() || drive_root_text.empty()) {
-        SetError(error, "app dir resolve failed");
-        return -1;
-    }
-
-    int converted_items = 0;
-    for (auto& group : data_.groups) {
-        for (auto& item : group.items) {
-            if (item.item_type == "separator") {
-                continue;
+    PathPreview preview;
+    for (std::size_t g = 0; g < data_.groups.size(); ++g) {
+        const auto& group = data_.groups[g];
+        for (std::size_t i = 0; i < group.items.size(); ++i) {
+            const auto& item = group.items[i];
+            if (item.item_type == "separator") continue;
+            const auto previous = preview.changes.size();
+            for (auto field : kPathFields) {
+                const auto& before = item.*field;
+                auto after = ConvertPath(before, relative, app_dir_);
+                if (before == after) continue;
+                const auto token = ToLowerAscii((relative ? after : before).substr(0, 4));
+                if (token == "%rp%" || token == "%pr%") ++preview.app_paths;
+                else ++preview.drive_paths;
+                preview.changes.push_back({g, i, field, before, std::move(after)});
             }
-            bool changed = false;
-            std::string next;
-            if (ConvertOnePath(item.target_path, to_relative, app_dir_text, drive_root_text, &next)) {
-                item.target_path = next;
-                changed = true;
-            }
-            if (ConvertOnePath(item.icon_location, to_relative, app_dir_text, drive_root_text, &next)) {
-                item.icon_location = next;
-                changed = true;
-            }
-            if (ConvertOnePath(item.working_dir, to_relative, app_dir_text, drive_root_text, &next)) {
-                item.working_dir = next;
-                changed = true;
-            }
-            if (changed) {
-                ++converted_items;
-            }
+            if (previous != preview.changes.size()) ++preview.items;
         }
     }
+    return preview;
+}
 
-    if (converted_items > 0) {
-        AppendJournal("convert_paths",
-            "to=" + std::string(to_relative ? "relative" : "absolute") + " count=" + std::to_string(converted_items));
-        if (!SaveData(error)) {
-            return -1;
-        }
+int LauncherBackend::ConvertItemPaths(bool relative, std::string* error, const PathPreview* expected) {
+    auto plan = PreviewItemPaths(relative, error);
+    if (!plan) return -1;
+    if (expected && !std::equal(plan->changes.begin(), plan->changes.end(), expected->changes.begin(),
+        expected->changes.end(), [](const PathChange& a, const PathChange& b) {
+            return a.group == b.group && a.item == b.item && a.field == b.field && a.before == b.before && a.after == b.after;
+        })) {
+        SetError(error, "paths changed since preview");
+        return -1;
     }
-    return converted_items;
+    if (plan->changes.empty()) return 0;
+    const auto backup = base_dir_ / "backups" / "before-conversion.json";
+    const auto original = SerializeCurrentData();
+    if (!WriteTextAtomic(backup, original, error) || ReadTextFile(backup) != original) {
+        SetError(error, "failed to create or verify pre-conversion backup");
+        return -1;
+    }
+    auto swap_paths = [&] {
+        for (auto& c : plan->changes) (data_.groups[c.group].items[c.item].*c.field).swap(c.after);
+    };
+    swap_paths();
+    if (!SaveData(error)) {
+        swap_paths();
+        return -1;
+    }
+    AppendJournal("convert_paths", "to=" + std::string(relative ? "relative" : "absolute") +
+                  " count=" + std::to_string(plan->items));
+    return static_cast<int>(plan->items);
 }
 
 std::string LauncherBackend::AddGroup(const std::string& name, std::string* error) {
@@ -486,54 +459,33 @@ bool LauncherBackend::UpsertItem(const std::string& group_id, const ItemInput& i
         return false;
     }
 
-    const auto item_type = input.item_type.has_value() ? *input.item_type :
-        (IsSeparatorItem(input.name, input.target_path, input.icon_location) ? "separator" : "app");
-    const auto target = Trim(input.target_path);
-    const auto icon = (item_type == "app" && Trim(input.icon_location).empty()) ? target : Trim(input.icon_location);
-    const auto args = Trim(input.arguments);
-    const auto working_dir = Trim(input.working_dir);
-    const auto name = Trim(input.name);
-    const auto enabled = input.enabled.value_or(true);
-
-    if (input.id.has_value()) {
-        auto it = std::find_if(group->items.begin(), group->items.end(), [&](const LaunchItem& i) { return i.id == *input.id; });
-        if (it != group->items.end()) {
-            it->item_type = item_type;
-            it->name = name;
-            it->target_path = target;
-            it->icon_location = icon;
-            it->arguments = args;
-            it->working_dir = working_dir;
-            it->enabled = enabled;
-            AppendJournal("update_item", "id=" + it->id + " name=" + name + " group=" + group->name);
-        } else {
-            LaunchItem item;
-            item.id = *input.id;
-            item.item_type = item_type;
-            item.name = name;
-            item.target_path = target;
-            item.icon_location = icon;
-            item.arguments = args;
-            item.working_dir = working_dir;
-            item.enabled = enabled;
-            AppendJournal("add_item", "id=" + item.id + " name=" + name + " group=" + group->name);
-            group->items.push_back(std::move(item));
-        }
-    } else {
-        LaunchItem item;
-        item.id = GenerateId("item");
-        item.item_type = item_type;
-        item.name = name;
-        item.target_path = target;
-        item.icon_location = icon;
-        item.arguments = args;
-        item.working_dir = working_dir;
-        item.enabled = enabled;
-        AppendJournal("add_item", "id=" + item.id + " name=" + name + " group=" + group->name);
-        group->items.push_back(std::move(item));
+    auto& items = group->items;
+    auto found = input.id ? std::find_if(items.begin(), items.end(), [&](const LaunchItem& i) {
+        return i.id == *input.id;
+    }) : items.end();
+    const bool adding = found == items.end();
+    LaunchItem item = adding ? LaunchItem{} : *found;
+    if (adding) item.id = input.id ? *input.id : GenerateId("item");
+    item.item_type = input.item_type.value_or(IsSeparatorItem(input.name, input.target_path, input.icon_location) ? "separator" : "app");
+    item.name = Trim(input.name);
+    item.alias = Trim(input.alias);
+    item.target_path = Trim(input.target_path);
+    item.icon_location = Trim(input.icon_location);
+    if (item.item_type == "app" && item.icon_location.empty()) item.icon_location = item.target_path;
+    item.arguments = Trim(input.arguments);
+    item.working_dir = Trim(input.working_dir);
+    item.enabled = input.enabled.value_or(item.enabled);
+    if (settings_.auto_relative_paths) MakePortable(item, app_dir_);
+    const auto detail = "id=" + item.id + " name=" + item.name + " group=" + group->name;
+    if (adding) items.push_back(std::move(item));
+    else std::swap(*found, item);
+    if (!SaveData(error)) {
+        if (adding) items.pop_back();
+        else std::swap(*found, item);
+        return false;
     }
-
-    return SaveData(error);
+    AppendJournal(adding ? "add_item" : "update_item", detail);
+    return true;
 }
 
 bool LauncherBackend::DeleteItem(const std::string& group_id, const std::string& item_id, std::string* error) {
@@ -860,13 +812,17 @@ std::size_t LauncherBackend::CreateItemsFromDroppedPaths(const std::string& grou
         item.arguments = args;
         item.launch_count = 0;
         item.enabled = true;
+        if (settings_.auto_relative_paths) MakePortable(item, app_dir_);
         group->items.push_back(std::move(item));
         ++created;
     }
 
     if (created > 0) {
+        if (!SaveData(error)) {
+            group->items.resize(group->items.size() - created);
+            return 0;
+        }
         AppendJournal("import_drop", "count=" + std::to_string(created) + " group=" + group->name);
-        SaveData(nullptr);
     }
     return created;
 }

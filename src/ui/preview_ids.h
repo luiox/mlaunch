@@ -1,0 +1,4 @@
+#define IDD_PREVIEW 501
+#define IDC_SUMMARY 502
+#define IDC_DETAILS 503
+#define IDC_SECONDARY 504

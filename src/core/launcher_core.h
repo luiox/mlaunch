@@ -25,6 +25,7 @@ struct LaunchItem {
     std::string working_dir;
     std::uint64_t launch_count = 0;
     bool enabled = true;
+    std::string alias;
 };
 
 /** @brief A launcher group containing ordered launch items. */
@@ -40,6 +41,17 @@ struct Group {
 struct LauncherData {
     int version = 2;
     std::vector<Group> groups;
+};
+
+struct PathChange {
+    std::size_t group, item;
+    std::string LaunchItem::*field;
+    std::string before, after;
+};
+
+struct PathPreview {
+    std::size_t items = 0, app_paths = 0, drive_paths = 0;
+    std::vector<PathChange> changes;
 };
 
 /** @brief Runtime settings loaded from nassistant.settings.json. */
@@ -58,6 +70,9 @@ struct Settings {
     bool close_minimize = false;
     /// 双击启动模式：单击仅选中、双击启动（默认单击启动，对齐 VB6）。
     bool double_click_launch = false;
+    bool auto_relative_paths = false;
+    bool tray_icon = true;
+    bool follow_cursor = false;
     /// 备份保留：滚动快照份数（2-20）与每日快照天数（3-90）。
     int backup_rolling_count = 5;
     int backup_daily_days = 30;
@@ -77,6 +92,7 @@ struct ItemInput {
     std::string arguments;
     std::string working_dir;
     std::optional<bool> enabled;
+    std::string alias;
 };
 
     /** @brief Result returned by Launch operation. */
@@ -169,19 +185,13 @@ public:
     bool ExportData(const std::filesystem::path& target_path, std::string* error = nullptr);
     /** @brief Validate, apply and persist new settings (clamps sizes, trims hotkey). */
     bool UpdateSettings(const Settings& settings, std::string* error = nullptr);
-    /**
-     * @brief 在绝对路径与 %pr%/%cr% 占位符形式之间转换条目路径（便携模式）。
-     *
-     * 与 Launch 的占位符语义一致：%pr% = 程序目录，%cr% = 程序所在盘根。
-     * 转换范围为全部分组的条目 target_path 与 icon_location；分隔条目、
-     * 已是目标形式的路径、不同盘的绝对路径保持不变（幂等可重跑）。
-     * @param to_relative true=绝对→占位符；false=占位符→绝对。
-     * @return 发生变化的条目数；-1 表示失败（error 给出原因）。
-     */
-    int ConvertItemPaths(bool to_relative, std::string* error = nullptr);
+    /// 只分析目标、图标和工作目录，不改命令行参数或文件。新写入 %rp% / %cr%。
+    std::optional<PathPreview> PreviewItemPaths(bool to_relative, std::string* error = nullptr) const;
+    /// 转换条目数；失败返回 -1。可传入刚确认的预览，拒绝应用过期结果。
+    int ConvertItemPaths(bool to_relative, std::string* error = nullptr, const PathPreview* expected = nullptr);
     /** @brief Directory treated as the legacy Poner install root. */
     const std::filesystem::path& LegacyRoot() const { return legacy_root_; }
-    /** @brief App install directory used to expand %pr%/%cr% placeholders at launch. */
+    /** @brief App install directory used to expand portable placeholders at launch. */
     void SetAppDir(std::filesystem::path dir);
     /** @brief Current app dir (empty if never set). */
     const std::filesystem::path& AppDir() const { return app_dir_; }

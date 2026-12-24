@@ -154,31 +154,18 @@ inline std::string ReadTextFile(const std::filesystem::path& path) {
 inline bool WriteTextAtomic(const std::filesystem::path& path, const std::string& content, std::string* error) {
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);
-    const auto tmp = path.string() + ".tmp";
-
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out) {
-            SetError(error, "open temp file failed: " + tmp);
-            return false;
-        }
-        out.write(content.data(), static_cast<std::streamsize>(content.size()));
-        if (!out.good()) {
-            SetError(error, "write temp file failed: " + tmp);
-            return false;
-        }
+    auto tmp = path;
+    tmp += L".tmp";
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    if (!out) {
+        SetError(error, "open temp file failed: " + tmp.u8string());
+        return false;
     }
-
-    std::filesystem::rename(tmp, path, ec);
-    if (!ec) {
-        return true;
-    }
-
-    std::filesystem::remove(path, ec);
-    ec.clear();
-    std::filesystem::rename(tmp, path, ec);
-    if (ec) {
-        SetError(error, "replace file failed: " + path.string());
+    out.write(content.data(), static_cast<std::streamsize>(content.size()));
+    out.close();
+    if (!out || !::MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        SetError(error, "write or replace file failed: " + path.u8string());
+        std::filesystem::remove(tmp, ec);
         return false;
     }
     return true;

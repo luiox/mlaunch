@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "launcher_core_internal.h"
+#include "portable_path.h"
 
 namespace core {
 
@@ -81,23 +82,9 @@ LaunchResult LauncherBackend::Launch(const std::string& group_id, const std::str
         return result;
     }
 
-    // 占位符与环境变量展开（对齐 VB6 Poner：%pr%=程序目录，%cr%=所在盘根目录）。
-    std::string launch_target = it->target_path;
-    std::string launch_args = it->arguments;
-    std::string launch_workdir = it->working_dir;
-    if (!app_dir_.empty()) {
-        const auto app_dir_text = app_dir_.string();
-        const auto drive_root_text = app_dir_.root_path().string();
-        ReplaceAllInPlace(&launch_target, "%pr%", app_dir_text);
-        ReplaceAllInPlace(&launch_target, "%cr%", drive_root_text);
-        ReplaceAllInPlace(&launch_args, "%pr%", app_dir_text);
-        ReplaceAllInPlace(&launch_args, "%cr%", drive_root_text);
-        ReplaceAllInPlace(&launch_workdir, "%pr%", app_dir_text);
-        ReplaceAllInPlace(&launch_workdir, "%cr%", drive_root_text);
-    }
-    launch_target = ExpandEnvUtf8(launch_target);
-    launch_args = ExpandEnvUtf8(launch_args);
-    launch_workdir = ExpandEnvUtf8(launch_workdir);
+    const std::string launch_target = portable_path::Expand(it->target_path, app_dir_);
+    const std::string launch_args = portable_path::Expand(it->arguments, app_dir_);
+    const std::string launch_workdir = portable_path::Expand(it->working_dir, app_dir_);
 
     std::string launch_error;
     if (!launch_executor_->Launch(launch_target, launch_args, launch_workdir, &launch_error)) {

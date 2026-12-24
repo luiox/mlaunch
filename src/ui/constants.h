@@ -55,6 +55,7 @@ constexpr UINT kMainToggleAutoHide = 3016;
 constexpr UINT kMainConvertRelative = 3017;
 constexpr UINT kMainConvertAbsolute = 3018;
 constexpr UINT kMainSortByCount = 3019;
+constexpr UINT kMainAutoRelative = 3020;
 
 constexpr UINT kBackupRestoreBase = 4000;
 constexpr UINT kBackupRestoreMax = 9;
