@@ -23,6 +23,25 @@ bool IntField(const Json& obj, const char* key, std::int64_t low, std::int64_t h
     const auto* value = FindField(obj, key);
     return !value || (value->is_int() && value->as_int_or(low) >= low && value->as_int_or(high) <= high);
 }
+
+// Accept text backups with a BOM. Never guess a binary format or a system code page.
+bool DecodeBackupText(std::string& text) {
+    if (text.compare(0, 3, "\xef\xbb\xbf") == 0) text.erase(0, 3);
+    else if (text.compare(0, 2, "\xff\xfe") == 0 || text.compare(0, 2, "\xfe\xff") == 0) {
+        if (text.size() % 2 != 0) return false;
+        const bool little = static_cast<unsigned char>(text[0]) == 0xff;
+        std::wstring wide;
+        wide.reserve((text.size() - 2) / 2);
+        for (std::size_t i = 2; i < text.size(); i += 2) {
+            const auto hi = static_cast<unsigned char>(text[i + (little ? 1 : 0)]);
+            const auto lo = static_cast<unsigned char>(text[i + (little ? 0 : 1)]);
+            wide.push_back(static_cast<wchar_t>((hi << 8) | lo));
+        }
+        text = launcher::util::WideToUtf8(wide);
+        if (launcher::util::Utf8ToWide(text) != wide) return false;
+    }
+    return text.find('\0') == std::string::npos;
+}
 } // namespace
 
 std::optional<ImportPlan> LauncherBackend::PreviewImport(const std::filesystem::path& path, std::string* error) {
@@ -38,7 +57,9 @@ std::optional<ImportPlan> LauncherBackend::BuildImportPlan(const std::filesystem
     if (file.bad()) { SetError(error, "cannot read import file"); return std::nullopt; }
     std::string parse_error;
     auto text = stream.str();
-    if (text.compare(0, 3, "\xef\xbb\xbf") == 0) text.erase(0, 3);
+    if (!DecodeBackupText(text)) {
+        SetError(error, "invalid or unsupported text encoding"); return std::nullopt;
+    }
     auto parsed = ParseJsonText(text, &parse_error);
     if (!parsed || !parsed->root().is_object()) {
         SetError(error, "invalid import JSON: " + parse_error); return std::nullopt;
@@ -145,7 +166,11 @@ std::optional<ImportPlan> LauncherBackend::BuildImportPlan(const std::filesystem
         return key;
     };
     using Key = std::tuple<std::string, std::string, std::string, std::string>;
-    auto mergeKey = [&](const LaunchItem& item) -> Key {
+    auto mergeKey = [&](const LaunchItem& item, std::size_t& blank_number) -> Key {
+        // Legacy spacers have no ID. Match by occurrence within the group so merging
+        // preserves multiple spacers but re-importing the same layout stays idempotent.
+        if (plan.legacy && item.item_type == "separator" && item.name.empty())
+            return {"blank", std::to_string(++blank_number), "", ""};
         // Repeated blank rows are distinct spacers in a v2 layout.
         if (!plan.legacy && item.item_type == "separator" && item.name.empty()) return {"blank", item.id, "", ""};
         if (item.item_type == "separator") return {"separator", item.name, "", ""};
@@ -174,14 +199,16 @@ std::optional<ImportPlan> LauncherBackend::BuildImportPlan(const std::filesystem
         }
         // Store indices, not pointers: appending can reallocate target->items.
         std::map<Key, std::size_t> index;
-        for (std::size_t i = 0; i < target->items.size(); ++i) index.emplace(mergeKey(target->items[i]), i);
+        std::size_t existing_blanks = 0, incoming_blanks = 0;
+        for (std::size_t i = 0; i < target->items.size(); ++i)
+            index.emplace(mergeKey(target->items[i], existing_blanks), i);
         for (const auto& item : incoming.items) {
             ++plan.total;
             if (!plan.legacy && used_items.count(item.id)) {
                 ++plan.matched;
                 continue;
             }
-            auto inserted = index.emplace(mergeKey(item), target->items.size());
+            auto inserted = index.emplace(mergeKey(item, incoming_blanks), target->items.size());
             if (inserted.second) {
                 target->items.push_back(item);
                 ++plan.added;

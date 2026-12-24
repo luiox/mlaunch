@@ -149,4 +149,40 @@ TEST_F(ImportTest, FailedSaveDoesNotReplaceOriginalOrLeaveNewDataInMemory) {
     EXPECT_FALSE(backend.ExportData(target, &error));
     EXPECT_TRUE(std::filesystem::is_directory(target));
 }
+
+TEST_F(ImportTest, JsonBackupsWithUnicodeBomKeepLegacyBlankRows) {
+    core::LauncherBackend backend(base, root / "legacy", nullptr, nullptr);
+    std::string error;
+    ASSERT_TRUE(backend.Load(&error)) << error;
+    input = root / "text.rdj";
+    const std::wstring json = LR"({"开发":[{"Name":""},{"Name":"----PCB绘制工具----"},{"Name":""}]})";
+    for (bool little : {true, false}) {
+        std::string bytes = little ? "\xff\xfe" : "\xfe\xff";
+        for (wchar_t c : json) {
+            bytes += static_cast<char>(little ? c & 255 : c >> 8);
+            bytes += static_cast<char>(little ? c >> 8 : c & 255);
+        }
+        Write(bytes);
+        auto plan = backend.PreviewImport(input, &error);
+        ASSERT_TRUE(plan) << error;
+        EXPECT_EQ(plan->added, little ? 3u : 0u);
+        EXPECT_EQ(plan->matched, little ? 0u : 3u);
+        ASSERT_EQ(plan->incoming.groups[0].items.size(), 3u);
+        EXPECT_EQ(plan->incoming.groups[0].items[1].name, u8"----PCB绘制工具----");
+        ASSERT_TRUE(backend.ApplyImport(*plan, false, &error)) << error;
+    }
+}
+
+TEST_F(ImportTest, RejectsBinaryOrTruncatedBackupWithoutWriting) {
+    core::LauncherBackend backend(base, root / "legacy", nullptr, nullptr);
+    std::string error;
+    ASSERT_TRUE(backend.Load(&error)) << error;
+    input = root / "unknown.rdj";
+    for (const auto& bytes : {std::string("\xff\xfe{"), std::string("{\"g\":[]}\0data", 13), std::string("PK\x03\x04")}) {
+        Write(bytes);
+        EXPECT_FALSE(backend.PreviewImport(input, &error));
+    }
+    EXPECT_EQ(backend.Data().groups[0].name, "Common");
+    EXPECT_FALSE(std::filesystem::exists(base / "backups" / "before-import.json"));
+}
 } // namespace

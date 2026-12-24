@@ -568,7 +568,7 @@ std::wstring AppWindow::PickJsonFilePath() const {
     OPENFILENAMEW ofn{};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = m_hWnd;
-    ofn.lpstrFilter = L"JSON 数据 (*.json)\0*.json\0所有文件 (*.*)\0*.*\0";
+    ofn.lpstrFilter = L"JSON 数据与文本备份 (*.json;*.rdj)\0*.json;*.rdj\0所有文件 (*.*)\0*.*\0";
     ofn.lpstrFile = file_path;
     ofn.nMaxFile = MAX_PATH;
     ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR;
@@ -598,6 +598,11 @@ bool AppWindow::ImportPonerFile(const std::filesystem::path& path) {
     std::string error;
     const auto plan = backend_.PreviewImport(path, &error);
     if (!plan) {
+        if (_wcsicmp(path.extension().c_str(), L".rdj") == 0) {
+            ::MessageBoxW(m_hWnd, L"无法读取这份 RDJ。当前只支持内容为 Poner 或 mlaunch JSON 的文本备份。"
+                          L"\n请改选原版目录中的 Data.json。现有数据未修改。", L"无法导入备份", MB_OK | MB_ICONWARNING);
+            return false;
+        }
         status_.Error("导入失败：" + error);
         return false;
     }
