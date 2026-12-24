@@ -41,8 +41,8 @@ void ListController::RenderGroups() {
 
     for (const auto* group : groups) {
         auto* row = new appui::GroupRowUI();
-        // 参考图分组行距 33px（选中条 32px 描边带 + 1px 行距），明显高于 28px 的条目行。
-        row->SetFixedHeight(33);
+        constexpr int group_heights[] = {27, 33, 40};
+        row->SetFixedHeight(group_heights[owner_.backend_.CurrentSettings().list_density]);
         // 选中/悬停高亮由 GroupListUI 列表级 item 色控制（对齐 Poner 灰阶）。
 
         std::wstring display_name;
@@ -73,6 +73,10 @@ void ListController::RenderItems() {
         return;
     }
 
+    const auto& settings = owner_.backend_.CurrentSettings();
+    const int icon_size = settings.icon_size;
+    constexpr int vertical_padding[] = {4, 8, 14};
+    const int row_height = (std::max)(20, icon_size) + vertical_padding[settings.list_density];
     owner_.items_list_->RemoveAll();
     owner_.item_ids_.clear();
     owner_.item_group_ids_.clear();
@@ -126,14 +130,14 @@ void ListController::RenderItems() {
         if (active_cmd != launcher::constants::search_cmd::kNone) {
             auto add_command_row = [&](const std::wstring& label, const std::wstring& desc, int cmd_id) {
                 auto* row = new CListContainerElementUI();
-                row->SetFixedHeight(desc.empty() ? 28 : 40);
+                row->SetFixedHeight(desc.empty() ? row_height : (std::max)(40, row_height));
                 row->SetAttribute(_T("inset"), _T("4,0,4,0"));
                 row->SetAttribute(_T("childpadding"), _T("10"));
                 row->SetAttribute(_T("childvalign"), _T("vcenter"));
 
                 auto* icon = new FileIconControl();
-                icon->SetFixedWidth(20);
-                icon->SetFixedHeight(20);
+                icon->SetFixedWidth(icon_size);
+                icon->SetFixedHeight(icon_size);
                 row->Add(icon);
 
                 auto* text_layout = new CVerticalLayoutUI();
@@ -195,14 +199,14 @@ void ListController::RenderItems() {
             const auto& group = data.groups[result.group_index];
             const auto& item = group.items[result.item_index];
             auto* row = new CListContainerElementUI();
-            row->SetFixedHeight(28);
+            row->SetFixedHeight(row_height);
             row->SetAttribute(_T("inset"), _T("4,0,4,0"));
             row->SetAttribute(_T("childpadding"), _T("10"));
             row->SetAttribute(_T("childvalign"), _T("vcenter"));
 
             auto* icon = new FileIconControl();
-            icon->SetFixedWidth(20);
-            icon->SetFixedHeight(20);
+            icon->SetFixedWidth(icon_size);
+            icon->SetFixedHeight(icon_size);
             icon->SetIconPath(launcher::util::Utf8ToWide(owner_.icon_manager_.ParseItemIconSource(item)));
             row->Add(icon);
 
@@ -235,7 +239,7 @@ void ListController::RenderItems() {
     for (const auto& item : group->items) {
         if (item.item_type == "separator") {
             auto* row = new CListContainerElementUI();
-            row->SetFixedHeight(28);
+            row->SetFixedHeight(row_height);
 
             auto* name = new CLabelUI();
             name->SetText(launcher::util::Utf8ToWide(item.name).c_str());
@@ -251,14 +255,14 @@ void ListController::RenderItems() {
         }
 
         auto* row = new CListContainerElementUI();
-        row->SetFixedHeight(28);
+        row->SetFixedHeight(row_height);
         row->SetAttribute(_T("inset"), _T("4,0,4,0"));
         row->SetAttribute(_T("childpadding"), _T("10"));
         row->SetAttribute(_T("childvalign"), _T("vcenter"));
 
         auto* icon = new FileIconControl();
-        icon->SetFixedWidth(20);
-        icon->SetFixedHeight(20);
+        icon->SetFixedWidth(icon_size);
+        icon->SetFixedHeight(icon_size);
         icon->SetIconPath(launcher::util::Utf8ToWide(owner_.icon_manager_.ParseItemIconSource(item)));
         row->Add(icon);
 

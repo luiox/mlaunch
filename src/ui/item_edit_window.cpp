@@ -91,16 +91,15 @@ LRESULT ItemEditWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     m_pm.SetDefaultFont(_T("微软雅黑"), 14, false, false, false, false);
     m_pm.AddFont(1, _T("微软雅黑"), 12, false, false, false);
 
-    auto* root = new CVerticalLayoutUI();
+    auto* root = new appui::FramedLayout<CVerticalLayoutUI>();
     root->SetAttribute(_T("bkcolor"), _T("0xFFFFFFFF"));
-    root->SetAttribute(_T("bordercolor"), _T("0xFFD2D2D2"));
-    root->SetAttribute(_T("bordersize"), _T("1"));
     root->SetAttribute(_T("inset"), _T("14,12,14,12"));
     root->SetAttribute(_T("childpadding"), _T("8"));
 
     // 只有表单滚动，底部操作始终可见。
     form_ = new CVerticalLayoutUI();
     form_->EnableScrollBar(true, true);
+    appui::StyleScrollbars(form_);
     form_->SetChildPadding(8);
     root->Add(form_);
 
@@ -240,7 +239,9 @@ void ItemEditWindow::RefreshIcon() {
     probe.icon_location = icon_location_;
     icon_preview_->SetIconPath(launcher::util::Utf8ToWide(owner_.IconSourceForItem(probe)));
     m_pm.NeedUpdate();
-}bool ItemEditWindow::PointOnEditableControl(POINT pt) const {
+}
+
+bool ItemEditWindow::PointOnEditableControl(POINT pt) const {
     CControlUI* control = m_pm.FindControl(pt);
     if (control == nullptr) {
         return false;

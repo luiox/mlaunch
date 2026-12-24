@@ -194,23 +194,11 @@ bool GroupRowUI::DoPaint(DuiLib::UIRender* pRender, const DuiLib::CDuiRect& rcPa
     return handled;
 }
 
-void ApplyFlatScrollbar(DuiLib::CListUI* list, const DuiLib::CDuiString& thumb_attr, DWORD track_bkcolor) {
-    if (list == nullptr) {
-        return;
-    }
-    list->EnableScrollBar(true, false);
-    auto* vsb = list->GetVerticalScrollBar();
-    if (vsb == nullptr) {
-        return;
-    }
-    vsb->SetFixedWidth(12);
-    vsb->SetBkColor(track_bkcolor);
-    vsb->SetShowButton1(false);
-    vsb->SetShowButton2(false);
-    if (!thumb_attr.IsEmpty()) {
-        vsb->SetThumbNormalImage(thumb_attr.GetData());
-        vsb->SetThumbHotImage(thumb_attr.GetData());
-        vsb->SetThumbPushedImage(thumb_attr.GetData());
+void StyleScrollbars(DuiLib::CContainerUI* container, DWORD background) {
+    for (auto* bar : {container->GetVerticalScrollBar(), container->GetHorizontalScrollBar()}) {
+        if (!bar) continue;
+        bar->SetBkColor(background);
+        bar->SetSlimThumb(true);
     }
 }
 

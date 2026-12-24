@@ -34,6 +34,7 @@ public:
                    const core::LaunchItem* initial,
                    DoneCallback on_done);
 
+    UINT GetClassStyle() const override { return WindowImplBase::GetClassStyle() | CS_DROPSHADOW; }
     LPCTSTR GetWindowClassName() const override { return _T("MLaunchItemEditWindow"); }
     DuiLib::CDuiString GetSkinFile() override { return _T(""); }
     LRESULT TranslateAccelerator(MSG* msg) override;

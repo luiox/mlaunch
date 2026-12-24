@@ -4,6 +4,7 @@
 
 #include <Windows.h>
 #include <commdlg.h>
+#include <commctrl.h>
 #include <shellapi.h>
 #include <shlobj.h>
 
@@ -26,6 +27,49 @@
 #include "window_layout.h"
 
 using namespace DuiLib;
+
+namespace {
+constexpr UINT_PTR kLockSubclassId = 0x4d4c4f43;
+
+LRESULT CALLBACK LockWindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam,
+                                UINT_PTR id, DWORD_PTR reference) {
+    auto* backend = reinterpret_cast<core::LauncherBackend*>(reference);
+    if (message == WM_NCDESTROY) {
+        ::RemoveWindowSubclass(hwnd, LockWindowProc, id);
+    } else if (backend) {
+        const auto& settings = backend->CurrentSettings();
+        if (message == WM_SYSCOMMAND) {
+            const auto command = wparam & 0xfff0;
+            if ((settings.lock_position && command == SC_MOVE) ||
+                (settings.lock_size && (command == SC_SIZE || command == SC_MAXIMIZE))) {
+                return 0;
+            }
+        } else if (message == WM_NCLBUTTONDBLCLK && wparam == HTCAPTION &&
+                   settings.lock_size && !::IsZoomed(hwnd)) {
+            return 0;
+        } else if (message == WM_MOVING && settings.lock_position && lparam) {
+            RECT current{};
+            if (::GetWindowRect(hwnd, &current)) {
+                auto& proposed = *reinterpret_cast<RECT*>(lparam);
+                ::OffsetRect(&proposed, current.left - proposed.left, current.top - proposed.top);
+                return TRUE;
+            }
+        } else if (message == WM_SIZING && settings.lock_position && lparam) {
+            // Allow a size change while keeping the top-left corner fixed.
+            RECT current{};
+            if (::GetWindowRect(hwnd, &current)) {
+                auto& proposed = *reinterpret_cast<RECT*>(lparam);
+                proposed.left = current.left;
+                proposed.top = current.top;
+                if (proposed.right < proposed.left) proposed.right = proposed.left;
+                if (proposed.bottom < proposed.top) proposed.bottom = proposed.top;
+                return TRUE;
+            }
+        }
+    }
+    return ::DefSubclassProc(hwnd, message, wparam, lparam);
+}
+} // namespace
 
 AppWindow::AppWindow(std::filesystem::path legacy_root)
     : launch_executor_(),
@@ -227,6 +271,9 @@ CControlUI* AppWindow::BuildRootUi() {
 }
 
 LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) {
+    if (!::SetWindowSubclass(m_hWnd, LockWindowProc, kLockSubclassId, reinterpret_cast<DWORD_PTR>(&backend_))) {
+        launcher::log::Warn("failed to install window lock message filter");
+    }
     // 必须先于 __InitWindow：布局属性读取、字体构建、shell 图标取材都依赖
     // PaintManager 缩放；晚了列表图标会按 100% 取 16px 小图再被放大发虚。
     appui::SetPaintManagerDpi(m_pm, appui::QueryWindowDpi(m_hWnd));
@@ -276,13 +323,13 @@ LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
     RestoreUiState();
     RegisterConfiguredHotkey();
     SyncTray();
-    // 锁定/自动隐藏等行为开关随设置生效。
-    layout_locked_ = backend_.CurrentSettings().locked;
+    // 自动隐藏开关随设置生效。
     auto_hide_ = backend_.CurrentSettings().auto_hide;
     // 开机自启注册表每次启动按设置对齐（exe 挪位后修正路径/清残留）。
     ApplyAutorunRegistry(backend_.CurrentSettings().autorun);
 
     __InitWindow();
+    appui::EnableWindowShadow(m_hWnd);
     creating_window_ = false;
 
     bHandled = TRUE;
@@ -302,7 +349,8 @@ void AppWindow::UpdateResponsiveLayout() {
     auto* dpi = m_pm.GetDPIObj();
     // WinImplBase 的 caption 读取时会缩放，sizebox 则直接按物理像素命中。
     const int edge = dpi->ScaleInt(5);
-    m_pm.SetSizeBox(RECT{edge, edge, edge, edge});
+    // Keep the visible scrollbar and the resize handle from competing for the same pixels.
+    m_pm.SetSizeBox(RECT{edge, edge, dpi->ScaleInt(3), edge});
     const int width = dpi->ScaleIntBack(client.right);
     const auto fit = [dpi](CControlUI* control, int logical) {
         if (control && control->GetFixedWidth() != dpi->ScaleInt(logical)) control->SetFixedWidth(logical);
@@ -365,9 +413,9 @@ LRESULT AppWindow::TranslateAccelerator(MSG* pMsg) {
 
     // 分组面板 Ctrl+滚轮或分隔条上的滚轮 = 调整分组栏宽度（80-600 钳制，ui_state 持久化）。
     // 必须在消息循环层拦截：fork 的 OnMouseWheel 会先把事件发给命中控件
-    // （分组列表滚走），HandleCustomMessage 阶段已无法撤回。锁定布局时禁用。
+    // （分组列表滚走），HandleCustomMessage 阶段已无法撤回。尺寸锁定时禁用。
     if (pMsg != nullptr && pMsg->message == WM_MOUSEWHEEL && pMsg->hwnd == m_hWnd
-        && !layout_locked_ && !search_mode_
+        && !backend_.CurrentSettings().lock_size && !search_mode_
         && group_panel_ != nullptr && panel_splitter_ != nullptr) {
         POINT client{GET_X_LPARAM(pMsg->lParam), GET_Y_LPARAM(pMsg->lParam)};
         ::ScreenToClient(m_hWnd, &client);
@@ -661,10 +709,37 @@ void AppWindow::ApplySettings(const core::Settings& previous) {
     SyncTray();
     ApplyAutorunRegistry(backend_.CurrentSettings().autorun);
 
-    layout_locked_ = backend_.CurrentSettings().locked;
     auto_hide_ = backend_.CurrentSettings().auto_hide;
 
     const auto& next = backend_.CurrentSettings();
+    // Locks can be enabled while a mouse capture is in progress.
+    if (next.lock_order && (list_drag_prepared_ || list_dragging_)) {
+        ResetListDragState();
+        if (::GetCapture() == m_hWnd) ::ReleaseCapture();
+    }
+    if (next.lock_size && splitter_dragging_) {
+        splitter_dragging_ = false;
+        splitter_pending_width_ = -1;
+        if (::GetCapture() == m_hWnd) ::ReleaseCapture();
+    }
+    if (previous.icon_size != next.icon_size || previous.list_density != next.list_density) {
+        const auto selected_id = selected_item_id_;
+        const auto selected_group = selected_item_group_id_;
+        RenderGroups();
+        const auto group = std::find(group_ids_.begin(), group_ids_.end(), active_group_id_);
+        if (groups_list_ && group != group_ids_.end()) {
+            groups_list_->SelectItem(static_cast<int>(group - group_ids_.begin()), false);
+        }
+        RenderItems();
+        for (std::size_t i = 0; i < item_ids_.size() && i < item_group_ids_.size(); ++i) {
+            if (!selected_id.empty() && item_ids_[i] == selected_id && item_group_ids_[i] == selected_group) {
+                if (items_list_) items_list_->SelectItem(static_cast<int>(i), false);
+                selected_item_id_ = selected_id;
+                selected_item_group_id_ = selected_group;
+                break;
+            }
+        }
+    }
     if (previous.main_window_width != next.main_window_width || previous.main_window_height != next.main_window_height) {
         if (::IsZoomed(m_hWnd)) ::ShowWindow(m_hWnd, SW_RESTORE);
         ApplyDefaultWindowSize(false);
@@ -712,12 +787,8 @@ void AppWindow::ApplyAutorunRegistry(bool enabled) {
 
 LRESULT AppWindow::OnNcHitTest(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) {
     const LRESULT hit = WindowImplBase::OnNcHitTest(uMsg, wParam, lParam, bHandled);
-    if (!layout_locked_ || !bHandled) {
-        return hit;
-    }
-    // 锁定布局：吞掉 caption 拖动与四边/四角缩放命中，其余（关闭按钮等客户区）不受影响。
+    if (!bHandled || !backend_.CurrentSettings().lock_size) return hit;
     switch (hit) {
-    case HTCAPTION:
     case HTLEFT:
     case HTRIGHT:
     case HTTOP:
@@ -726,7 +797,6 @@ LRESULT AppWindow::OnNcHitTest(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bH
     case HTBOTTOM:
     case HTBOTTOMLEFT:
     case HTBOTTOMRIGHT:
-        bHandled = TRUE;
         return HTCLIENT;
     default:
         return hit;

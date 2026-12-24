@@ -276,7 +276,7 @@ void AppWindow::HideOrMinimize() {
 
 void AppWindow::ShowMainWindow() {
     const bool initial_maximized = first_show_pending_ && start_maximized_;
-    if (backend_.CurrentSettings().follow_cursor) {
+    if (backend_.CurrentSettings().follow_cursor && !backend_.CurrentSettings().lock_position) {
         POINT cursor{};
         RECT rect{};
         if (::GetCursorPos(&cursor) && ::GetWindowRect(m_hWnd, &rect)) {

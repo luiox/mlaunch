@@ -97,6 +97,10 @@ int AppWindow::HitTestListIndex(CListUI* list, const POINT& client_point) const 
     if (list == nullptr) {
         return -1;
     }
+    if (auto* bar = list->GetVerticalScrollBar(); bar && bar->IsVisible()) {
+        const RECT thumb_area = bar->GetPos();
+        if (::PtInRect(&thumb_area, client_point)) return -1;
+    }
     const RECT list_rect = list->GetPos();
     if (!PtInRect(&list_rect, client_point)) {
         return -1;
@@ -130,6 +134,7 @@ void AppWindow::ResetListDragState() {
 }
 
 bool AppWindow::CommitListDragReorder() {
+    if (backend_.CurrentSettings().lock_order) return false;
     if (list_drag_from_index_ < 0 || list_drag_hover_index_ < 0 || list_drag_from_index_ == list_drag_hover_index_) {
         return false;
     }
@@ -244,10 +249,22 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         return pt;
     };
 
+    if (uMsg == WM_DWMCOMPOSITIONCHANGED) appui::EnableWindowShadow(m_hWnd);
     if (uMsg == WM_SHOWWINDOW && wParam) first_show_pending_ = false;
     if (HandleTrayMessage(uMsg, wParam, lParam)) {
         bHandled = TRUE;
         return 0;
+    }
+
+    // A lock can also be changed by the menu while a drag is active.
+    if (backend_.CurrentSettings().lock_order && (list_drag_prepared_ || list_dragging_)) {
+        ResetListDragState();
+        if (::GetCapture() == m_hWnd) ::ReleaseCapture();
+    }
+    if (backend_.CurrentSettings().lock_size && splitter_dragging_) {
+        splitter_dragging_ = false;
+        splitter_pending_width_ = -1;
+        if (::GetCapture() == m_hWnd) ::ReleaseCapture();
     }
 
     if (uMsg == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE && auto_hide_ && !tray_.AutoHidePaused()
@@ -333,12 +350,13 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
 
     // 分隔条是透明窄条，悬停时给出左右调整光标作为可拖拽的提示。
     if (uMsg == WM_SETCURSOR && LOWORD(lParam) == HTCLIENT
-        && !layout_locked_ && !search_mode_ && panel_splitter_ != nullptr) {
+        && !backend_.CurrentSettings().lock_size && !search_mode_ && panel_splitter_ != nullptr) {
         const DWORD cursor_pos = ::GetMessagePos();
         POINT pt{static_cast<short>(LOWORD(cursor_pos)), static_cast<short>(HIWORD(cursor_pos))};
         ::ScreenToClient(m_hWnd, &pt);
         RECT rc = panel_splitter_->GetPos();
-        rc.left -= m_pm.GetDPIObj()->ScaleInt(3);
+        auto* group_bar = groups_list_ ? groups_list_->GetVerticalScrollBar() : nullptr;
+        if (!group_bar || !group_bar->IsVisible()) rc.left -= m_pm.GetDPIObj()->ScaleInt(3);
         rc.right += m_pm.GetDPIObj()->ScaleInt(3);
         if (::PtInRect(&rc, pt)) {
             ::SetCursor(::LoadCursorW(nullptr, IDC_SIZEWE));
@@ -354,8 +372,8 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
 
         // 先初始化拖拽状态，再根据鼠标命中区域决定是否进入列表拖拽准备态。
         ResetListDragState();
-        // 锁定布局：禁用列表拖拽重排（分组/条目）。
-        if (!layout_locked_ && !search_mode_) {
+        // 顺序锁定时禁用列表拖拽重排（分组/条目）。
+        if (!backend_.CurrentSettings().lock_order && !search_mode_) {
             const int group_index = HitTestListIndex(groups_list_, pt);
             if (group_index >= 0) {
                 drag_list_kind_ = DragListKind::Groups;
@@ -381,10 +399,11 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
             }
         }
 
-        // 优先命中分隔条，避免与列表拖拽冲突；锁定布局时禁用分隔条拖动。
-        if (!layout_locked_ && !search_mode_ && panel_splitter_ != nullptr && group_panel_ != nullptr) {
+        // 优先命中分隔条，避免与列表拖拽冲突；尺寸锁定时禁用分隔条拖动。
+        if (!backend_.CurrentSettings().lock_size && !search_mode_ && panel_splitter_ != nullptr && group_panel_ != nullptr) {
             RECT rc = panel_splitter_->GetPos();
-            rc.left -= m_pm.GetDPIObj()->ScaleInt(3);
+            auto* group_bar = groups_list_ ? groups_list_->GetVerticalScrollBar() : nullptr;
+            if (!group_bar || !group_bar->IsVisible()) rc.left -= m_pm.GetDPIObj()->ScaleInt(3);
             rc.right += m_pm.GetDPIObj()->ScaleInt(3);
             if (PtInRect(&rc, pt)) {
                 ResetListDragState();

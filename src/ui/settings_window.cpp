@@ -171,12 +171,11 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     m_pm.AddFont(1, _T("微软雅黑"), 12, false, false, false);
 
     // 对齐 VB6 原版设置窗：左侧灰底分类导航（选中项白底），右侧为该分类的配置页。
-    auto* root = new CHorizontalLayoutUI();
+    auto* root = new appui::FramedLayout<CHorizontalLayoutUI>();
     root->SetAttribute(_T("bkcolor"), _T("0xFFFFFFFF"));
-    root->SetAttribute(_T("bordercolor"), _T("0xFFD2D2D2"));
-    root->SetAttribute(_T("bordersize"), _T("1"));
     root->SetAttribute(_T("childpadding"), _T("0"));
     root->EnableScrollBar(false, true);
+    appui::StyleScrollbars(root);
 
     auto* nav = new CVerticalLayoutUI();
     nav->SetName(_T("settings_nav"));
@@ -236,11 +235,14 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     // —— 行为页 ——
     auto* page_behavior = new CVerticalLayoutUI();
     page_behavior->EnableScrollBar(true, false);
+    appui::StyleScrollbars(page_behavior);
     content->Add(page_behavior);
     hide_check_ = make_check_row(page_behavior, _T("settings_hide_check"), _T("启动条目后最小化窗口"), draft_.execute_hide);
     dblclick_check_ = make_check_row(page_behavior, _T("settings_dblclick_check"), _T("双击启动（关闭后单击启动）"), draft_.double_click_launch);
     closemin_check_ = make_check_row(page_behavior, _T("settings_closemin_check"), _T("点关闭时最小化，从菜单退出"), draft_.close_minimize);
-    lock_check_ = make_check_row(page_behavior, _T("settings_lock_check"), _T("锁定布局和列表顺序"), draft_.locked);
+    lock_position_check_ = make_check_row(page_behavior, _T("settings_lock_position_check"), _T("锁定窗口位置"), draft_.locked || draft_.lock_position);
+    lock_size_check_ = make_check_row(page_behavior, _T("settings_lock_size_check"), _T("锁定窗口大小"), draft_.locked || draft_.lock_size);
+    lock_order_check_ = make_check_row(page_behavior, _T("settings_lock_order_check"), _T("锁定分组和条目顺序"), draft_.locked || draft_.lock_order);
     autohide_check_ = make_check_row(page_behavior, _T("settings_autohide_check"), _T("失焦自动隐藏（热键或托盘唤回）"), draft_.auto_hide);
 
     tray_check_ = make_check_row(page_behavior, _T("settings_tray_check"), _T("显示系统托盘图标"), draft_.tray_icon);
@@ -248,6 +250,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     // —— 启动页 ——
     auto* page_startup = new CVerticalLayoutUI();
     page_startup->EnableScrollBar(true, false);
+    appui::StyleScrollbars(page_startup);
     page_startup->SetVisible(false);
     content->Add(page_startup);
     autorun_check_ = make_check_row(page_startup, _T("settings_autorun_check"), _T("开机自动启动"), draft_.autorun);
@@ -267,6 +270,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     // —— 窗口页 ——
     auto* page_window = new CVerticalLayoutUI();
     page_window->EnableScrollBar(true, false);
+    appui::StyleScrollbars(page_window);
     page_window->SetVisible(false);
     content->Add(page_window);
     follow_cursor_check_ = make_check_row(page_window, _T("settings_follow_cursor_check"), _T("唤出时跟随鼠标所在屏幕"), draft_.follow_cursor);
@@ -288,9 +292,44 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     make_num_row(page_window, _T("分组栏宽度"), panel_input_, _T("settings_panel_input"));
     page_window->Add(MakeHint(_T("宽 320–3840，高 220–2160，分组栏 80–600")));
 
+    // 标签与选项分行，窄窗口下也能完整显示；分页已有纵向滚动。
+    auto make_options = [&](LPCTSTR label, const std::vector<LPCTSTR>& names,
+                            const std::vector<LPCTSTR>& texts,
+                            std::vector<appui::ButtonUI*>& buttons, int selected) {
+        page_window->Add(MakeHint(label));
+        auto* row = new CHorizontalLayoutUI();
+        row->SetFixedHeight(28);
+        row->SetAttribute(_T("childpadding"), _T("4"));
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            auto* button = new appui::ButtonUI();
+            button->SetName(names[i]);
+            button->SetText(texts[i]);
+            button->SetFixedHeight(28);
+            button->SetStateColors(0xFFE6E6E6, 0xFFD5D5D5, 0xFF9CC4F3);
+            button->SetTextColor(0xFF1A1A1A);
+            button->SetTextStyle(DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            button->SetActive(static_cast<int>(i) == selected);
+            row->Add(button);
+            buttons.push_back(button);
+        }
+        page_window->Add(row);
+    };
+    const int icon_sizes[] = {16, 20, 24, 32};
+    int icon_index = 1;
+    for (int i = 0; i < 4; ++i) if (draft_.icon_size == icon_sizes[i]) icon_index = i;
+    draft_.icon_size = icon_sizes[icon_index];
+    draft_.list_density = std::clamp(draft_.list_density, 0, 2);
+    make_options(_T("图标大小（逻辑像素）"),
+                 {_T("settings_icon_16"), _T("settings_icon_20"), _T("settings_icon_24"), _T("settings_icon_32")},
+                 {_T("16"), _T("20"), _T("24"), _T("32")}, icon_size_buttons_, icon_index);
+    make_options(_T("列表密度"),
+                 {_T("settings_density_0"), _T("settings_density_1"), _T("settings_density_2")},
+                 {_T("紧凑"), _T("标准"), _T("宽松")}, density_buttons_, draft_.list_density);
+
     // —— 备份页 ——
     auto* page_backup = new CVerticalLayoutUI();
     page_backup->EnableScrollBar(true, false);
+    appui::StyleScrollbars(page_backup);
     page_backup->SetVisible(false);
     content->Add(page_backup);
     make_num_row(page_backup, _T("滚动快照保留份数"), backup_rolling_input_, _T("settings_rolling_input"));
@@ -409,7 +448,10 @@ void SettingsWindow::Confirm() {
     next.start_hidden = starthidden_check_->IsChecked();
     next.close_minimize = closemin_check_->IsChecked();
     next.double_click_launch = dblclick_check_->IsChecked();
-    next.locked = lock_check_->IsChecked();
+    next.lock_position = lock_position_check_->IsChecked();
+    next.lock_size = lock_size_check_->IsChecked();
+    next.lock_order = lock_order_check_->IsChecked();
+    next.locked = next.lock_position && next.lock_size && next.lock_order;
     next.auto_hide = autohide_check_->IsChecked();
     next.tray_icon = tray_check_->IsChecked();
     next.follow_cursor = follow_cursor_check_->IsChecked();
@@ -612,6 +654,23 @@ void SettingsWindow::Notify(TNotifyUI& msg) {
         for (int i = 0; i < 4; ++i) {
             if (name == nav_buttons_[i]->GetName()) {
                 SelectPage(i);
+                return;
+            }
+        }
+        const int icon_sizes[] = {16, 20, 24, 32};
+        for (std::size_t i = 0; i < icon_size_buttons_.size(); ++i) {
+            if (msg.pSender == icon_size_buttons_[i]) {
+                draft_.icon_size = icon_sizes[i];
+                for (std::size_t j = 0; j < icon_size_buttons_.size(); ++j)
+                    icon_size_buttons_[j]->SetActive(i == j);
+                return;
+            }
+        }
+        for (std::size_t i = 0; i < density_buttons_.size(); ++i) {
+            if (msg.pSender == density_buttons_[i]) {
+                draft_.list_density = static_cast<int>(i);
+                for (std::size_t j = 0; j < density_buttons_.size(); ++j)
+                    density_buttons_[j]->SetActive(i == j);
                 return;
             }
         }

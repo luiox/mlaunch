@@ -237,9 +237,12 @@ void AppWindow::ShowMainContextMenu(const POINT& screen_point, bool right_align)
     AppendMenuW(new_menu, MF_STRING, launcher::constants::command::kMainNewShutdown, L"关机");
     AppendMenuW(new_menu, MF_STRING, launcher::constants::command::kMainNewReboot, L"重启");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(new_menu), L"新建项目");
-    AppendMenuW(menu, MF_STRING, launcher::constants::command::kMainSortByName, L"按名称排序");
-    AppendMenuW(menu, MF_STRING, launcher::constants::command::kMainSortByCount, L"按使用频率排序");
-    AppendMenuW(menu, MF_STRING | (layout_locked_ ? MF_CHECKED : 0), launcher::constants::command::kMainToggleLock, L"锁定");
+    const auto& settings = backend_.CurrentSettings();
+    const UINT sort_flags = MF_STRING | (settings.lock_order ? MF_GRAYED : 0);
+    AppendMenuW(menu, sort_flags, launcher::constants::command::kMainSortByName, L"按名称排序");
+    AppendMenuW(menu, sort_flags, launcher::constants::command::kMainSortByCount, L"按使用频率排序");
+    AppendMenuW(menu, MF_STRING | (settings.locked ? MF_CHECKED : 0), launcher::constants::command::kMainToggleLock,
+                settings.locked ? L"解除全部锁定" : L"锁定全部布局和顺序");
     AppendMenuW(menu, MF_STRING | (auto_hide_ ? MF_CHECKED : 0), launcher::constants::command::kMainToggleAutoHide, L"自动隐藏");
 
     HMENU convert_menu = CreatePopupMenu();
@@ -974,13 +977,13 @@ void AppWindow::AddPresetSystemItem(UINT command_id) {
 void AppWindow::ToggleLayoutLock() {
     core::Settings next = backend_.CurrentSettings();
     next.locked = !next.locked;
+    next.lock_position = next.lock_size = next.lock_order = next.locked;
     std::string error;
     if (!backend_.UpdateSettings(next, &error)) {
         status_.Error("保存设置失败：" + error);
         return;
     }
-    layout_locked_ = next.locked;
-    status_.Info(layout_locked_ ? "已锁定布局（拖动/缩放/重排已禁用）" : "已解除锁定");
+    status_.Info(next.locked ? "已锁定布局（拖动/缩放/重排已禁用）" : "已解除锁定");
 }
 
 void AppWindow::ToggleAutoHide() {

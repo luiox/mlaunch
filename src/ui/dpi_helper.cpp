@@ -1,19 +1,35 @@
 #include "dpi_helper.h"
 #include "window_layout.h"
+#include <dwmapi.h>
 
 namespace appui {
 namespace {
+HMODULE LoadSystemModule(const wchar_t* name) {
+    wchar_t path[MAX_PATH]{};
+    const UINT len = ::GetSystemDirectoryW(path, MAX_PATH);
+    if (!len || len >= MAX_PATH || wcscat_s(path, name)) return nullptr;
+    return ::LoadLibraryW(path);
+}
 HMODULE Shcore() {
-    // 旧版系统没有 shcore，不从当前目录或 PATH 搜索同名 DLL。
-    static HMODULE module = []() -> HMODULE {
-        wchar_t path[MAX_PATH]{};
-        const UINT len = ::GetSystemDirectoryW(path, MAX_PATH);
-        if (!len || len >= MAX_PATH || wcscat_s(path, L"\\shcore.dll")) return nullptr;
-        return ::LoadLibraryW(path);
-    }();
+    static HMODULE module = LoadSystemModule(L"\\shcore.dll");
     return module;
 }
 } // namespace
+
+void EnableWindowShadow(HWND hwnd) {
+    // Keep WS_THICKFRAME and let DWM own the shadow. No extra layered window
+    // to resize/repaint while dragging, resizing or moving to another monitor.
+    static HMODULE dwm = LoadSystemModule(L"\\dwmapi.dll");
+    if (!dwm) return;
+    static const auto set = reinterpret_cast<decltype(&DwmSetWindowAttribute)>(
+        ::GetProcAddress(dwm, "DwmSetWindowAttribute"));
+    static const auto extend = reinterpret_cast<decltype(&DwmExtendFrameIntoClientArea)>(
+        ::GetProcAddress(dwm, "DwmExtendFrameIntoClientArea"));
+    if (!set || !extend) return;
+    const DWMNCRENDERINGPOLICY policy = DWMNCRP_ENABLED;
+    const MARGINS edge{1, 1, 1, 1};
+    if (SUCCEEDED(set(hwnd, DWMWA_NCRENDERING_POLICY, &policy, sizeof(policy)))) extend(hwnd, &edge);
+}
 
 void EnableDpiAwareness() {
     const HMODULE user = ::GetModuleHandleW(L"user32.dll");

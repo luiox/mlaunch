@@ -3,6 +3,7 @@
 
 namespace appui {
 void EnableDpiAwareness();
+void EnableWindowShadow(HWND hwnd);
 UINT QueryMonitorDpi(HMONITOR monitor);
 UINT QueryWindowDpi(HWND hwnd);
 MONITORINFO MonitorInfo(HMONITOR monitor);

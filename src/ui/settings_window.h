@@ -21,6 +21,7 @@ public:
 
     SettingsWindow(const core::Settings& initial, DoneCallback on_done);
 
+    UINT GetClassStyle() const override { return WindowImplBase::GetClassStyle() | CS_DROPSHADOW; }
     LPCTSTR GetWindowClassName() const override { return _T("MLaunchSettingsWindow"); }
     DuiLib::CDuiString GetSkinFile() override { return _T(""); }
     void OnFinalMessage(HWND hWnd) override;
@@ -61,7 +62,11 @@ private:
     appui::CheckBoxUI* starthidden_check_ = nullptr;
     appui::CheckBoxUI* closemin_check_ = nullptr;
     appui::CheckBoxUI* dblclick_check_ = nullptr;
-    appui::CheckBoxUI* lock_check_ = nullptr;
+    appui::CheckBoxUI* lock_position_check_ = nullptr;
+    appui::CheckBoxUI* lock_size_check_ = nullptr;
+    appui::CheckBoxUI* lock_order_check_ = nullptr;
+    std::vector<appui::ButtonUI*> icon_size_buttons_;
+    std::vector<appui::ButtonUI*> density_buttons_;
     appui::CheckBoxUI* autohide_check_ = nullptr;
     appui::CheckBoxUI* tray_check_ = nullptr;
     appui::CheckBoxUI* follow_cursor_check_ = nullptr;

@@ -95,9 +95,28 @@ protected:
     bool DoPaint(DuiLib::UIRender* pRender, const DuiLib::CDuiRect& rcPaint, DuiLib::CControlUI* pStopControl) override;
 };
 
-// 启用列表竖向滚动条并配置为参考图的极简样式：
-// 12px 宽、无箭头按钮、轨道纯色、滑块用带 1px 描边的九宫格图。
-void ApplyFlatScrollbar(DuiLib::CListUI* list, const DuiLib::CDuiString& thumb_attr, DWORD track_bkcolor);
+// Paint the outer hairline after children so a white list or a full-height
+// scrollbar cannot cover it. One device pixel even at high scaling.
+template<class Layout>
+class FramedLayout final : public Layout {
+protected:
+    bool DoPaint(DuiLib::UIRender* render, const DuiLib::CDuiRect& paint, DuiLib::CControlUI* stop) override {
+        if (!Layout::DoPaint(render, paint, stop)) return false;
+        const auto& r = this->m_rcItem;
+        if (!stop && r.right > r.left && r.bottom > r.top) {
+            const auto line = [render](int x, int y, int x2, int y2) {
+                render->DrawColor(DuiLib::CDuiRect(x, y, x2, y2), DuiLib::CDuiSize(0, 0), 0xFFA5ABB2);
+            };
+            line(r.left, r.top, r.right, r.top + 1);
+            line(r.left, r.bottom - 1, r.right, r.bottom);
+            line(r.left, r.top, r.left + 1, r.bottom);
+            line(r.right - 1, r.top, r.right, r.bottom);
+        }
+        return true;
+    }
+};
+
+void StyleScrollbars(DuiLib::CContainerUI* container, DWORD background = 0xFFFFFFFF);
 
 class SearchBoxUI : public DuiLib::CEditUI {
 public:

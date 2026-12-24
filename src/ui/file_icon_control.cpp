@@ -179,8 +179,12 @@ void CALLBACK FileIconControl::PollIcon(HWND, UINT, UINT_PTR id, DWORD) {
 void FileIconControl::PaintStatusImage(DuiLib::UIRender* render) {
     CControlUI::PaintStatusImage(render);
     if (render == nullptr || render->GetDC() == nullptr || !has_path_) return;
-    auto* manager = GetManager();
-    const bool large = manager != nullptr && manager->GetDPIObj()->GetScale() > 100;
+    const RECT rc = GetPos();
+    const int width = rc.right - rc.left;
+    const int height = rc.bottom - rc.top;
+    const int size = (std::min)(width, height);
+    if (size <= 0) return;
+    const bool large = size > 16;
     if (!request_ || requested_large_ != large) RequestIcon(large);
     if (!request_) return;
     HICON icon = nullptr;
@@ -189,12 +193,6 @@ void FileIconControl::PaintStatusImage(DuiLib::UIRender* render) {
         if (request_->done) icon = request_->icon;
     }
     if (icon == nullptr) return;
-    RECT rc = GetPos();
-    const int width = (std::max)(0, static_cast<int>(rc.right - rc.left));
-    const int height = (std::max)(0, static_cast<int>(rc.bottom - rc.top));
-    const int base = manager != nullptr ? manager->GetDPIObj()->ScaleInt(16) : 16;
-    const int size = (std::min)(base, (std::min)(width, height) - 2);
-    if (size <= 0) return;
     DrawIconEx(render->GetDC(), rc.left + (width - size) / 2, rc.top + (height - size) / 2,
                icon, size, size, 0, nullptr, DI_NORMAL);
 }

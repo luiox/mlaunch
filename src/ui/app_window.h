@@ -205,8 +205,6 @@ private:
     bool group_rename_active_ = false;
     std::string group_rename_group_id_;
 
-    // 设置镜像（ApplySettings 从 backend 刷新）：锁定布局 / 失焦自动隐藏。
-    bool layout_locked_ = false;
     bool auto_hide_ = false;
 
     void UpdateResponsiveLayout();
