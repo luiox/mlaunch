@@ -179,7 +179,7 @@ TitleBarUI::TitleBarUI() {
     SetFixedHeight(35);
     SetBkColor(theme.panel);
     // 按钮在顶栏内垂直居中，标题拉伸占满整行。
-    SetAttribute(_T("childvalign"), _T("center"));
+    SetAttribute(_T("childvalign"), _T("vcenter"));
     SetAttribute(_T("childpadding"), _T("0"));
     SetAttribute(_T("inset"), theme.title_inset);
     SetAttribute(_T("bordercolor"), theme.border_color);

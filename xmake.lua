@@ -21,7 +21,7 @@ if duilib_src ~= "" then
     includes(path.join(duilib_src, "xmake.lua"))
 else
     -- Keep standalone and CI builds on the same Win32 DPI/EDIT fixes as the local build.
-    add_requires("duilib 3133128f1185f6057bf989e9ed4c875b2064defb")
+    add_requires("duilib f3c8128a21b6c25e5e75520a7f72ea4f98e9c79c")
 end
 if not has_config("winxp") then
     add_requires("gtest")
