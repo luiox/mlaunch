@@ -290,10 +290,7 @@ LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
     m_pm.Init(m_hWnd, GetManagerName(), this);
     // 原生 EDIT 子窗口内的键盘消息（如搜索框 ESC）在这层拦截（见 TranslateAccelerator）。
     m_pm.AddTranslateAccelerator(this);
-    // 对齐 VB6 frmMain：微软雅黑 9.75pt 常规（96DPI 下约 13px）。
-    // 默认字体覆盖所有未显式设置字体的控件；字体 1 供搜索框/辅助文字使用。
-    m_pm.SetDefaultFont(_T("微软雅黑"), 14, false, false, false, false);
-    m_pm.AddFont(1, _T("微软雅黑"), 12, false, false, false);
+    appui::SetInterfaceFont(m_pm, 14);
 
     CControlUI* root = BuildRootUi();
     if (root == nullptr) {
@@ -326,6 +323,7 @@ LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
 
     // 先加载数据与设置，RestoreUiState 才能用设置里的默认分组栏宽度。
     LoadBackendData();
+    ApplyAppearance(nullptr);
     ApplyPanelSide();
     status_.SetEnabled(backend_.CurrentSettings().show_notifications);
     RestoreUiState();
@@ -712,6 +710,45 @@ void AppWindow::CloseItemDialog() {
     dialog_manager_.CloseItemDialog();
 }
 
+void AppWindow::ApplyAppearance(const core::Settings* previous) {
+    const auto& s = backend_.CurrentSettings();
+    if (s.font_size != (previous ? previous->font_size : 14)) {
+        appui::SetInterfaceFont(m_pm, s.font_size);
+        // A native EDIT caches its font by index and DPI. Use a distinct index when resizing.
+        m_pm.AddFont(s.font_size, _T("微软雅黑"), (std::max)(11, s.font_size - 2), false, false, false);
+        for (auto* edit : {search_input_, group_rename_edit_}) edit->SetFont(s.font_size);
+    }
+    if (!previous || previous->theme != s.theme) {
+        const auto& colors = appui::Colors(s.theme);
+        m_pm.FindControl(_T("top_bar"))->SetBkColor(colors.panel);
+        group_panel_->SetBkColor(colors.panel);
+        groups_list_->SetBkColor(colors.panel);
+        groups_list_->GetListInfo()->SetSelectedItemBkColor(colors.group_selected);
+        groups_list_->GetListInfo()->SetHotItemBkColor(colors.group_hot);
+        items_list_->GetListInfo()->SetSelectedItemBkColor(colors.item_selected);
+        items_list_->GetListInfo()->SetHotItemBkColor(colors.item_hot);
+        appui::StyleScrollbars(groups_list_, colors.panel);
+        search_bar_->SetBkColor(colors.group_selected);
+        for (auto name : {_T("searchbtn"), _T("menubtn"), _T("closebtn")}) {
+            auto* button = static_cast<appui::IconButtonUI*>(m_pm.FindControl(name));
+            button->SetStateColors(0, s.theme ? colors.group_hot : 0xFFD0D0D0,
+                                   s.theme ? colors.group_selected : 0xFFC4C4C4);
+        }
+    }
+    if (s.opacity_percent != (previous ? previous->opacity_percent : 100)) {
+        // Fully opaque windows should not pay the cost of layered composition.
+        if (s.opacity_percent < 100) {
+            m_pm.SetOpacity(static_cast<BYTE>(::MulDiv(s.opacity_percent, 255, 100)));
+        } else {
+            m_pm.SetOpacity(255);
+            ::SetWindowLongW(m_hWnd, GWL_EXSTYLE, ::GetWindowLongW(m_hWnd, GWL_EXSTYLE) & ~WS_EX_LAYERED);
+            appui::EnableWindowShadow(m_hWnd);
+        }
+    }
+    m_pm.GetRoot()->NeedUpdate();
+    m_pm.Invalidate();
+}
+
 void AppWindow::ApplySettings(const core::Settings& previous) {
     status_.SetEnabled(backend_.CurrentSettings().show_notifications);
     RegisterConfiguredHotkey();
@@ -735,7 +772,9 @@ void AppWindow::ApplySettings(const core::Settings& previous) {
     if (previous.groups_on_right != next.groups_on_right) ApplyPanelSide();
     if (search_mode_ && (previous.command_mode != next.command_mode || previous.search_engine != next.search_engine))
         search_controller_.HandleInputChanged();
-    if (previous.icon_size != next.icon_size || previous.list_density != next.list_density) {
+    ApplyAppearance(&previous);
+    if (previous.icon_size != next.icon_size || previous.list_density != next.list_density ||
+        previous.font_size != next.font_size || previous.theme != next.theme) {
         const auto selected_id = selected_item_id_;
         const auto selected_group = selected_item_group_id_;
         RenderGroups();

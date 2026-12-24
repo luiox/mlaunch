@@ -211,6 +211,7 @@ private:
     bool auto_hide_ = false;
 
     void ApplyPanelSide();
+    void ApplyAppearance(const core::Settings* previous);
     RECT SplitterHitRect();
     void CancelGroupHover();
     int HoverGroupAt(POINT pt) const;

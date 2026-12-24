@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <climits>
 #include <cstdlib>
 
 #include "edit_focus_helper.h"
@@ -41,7 +43,7 @@ CEditUI* MakeInput(LPCTSTR name) {
     input->SetAttribute(_T("bordercolor"), _T("0xFFD2D2D2"));
     input->SetAttribute(_T("bordersize"), _T("1"));
     input->SetAttribute(_T("bkcolor"), _T("0xFFFFFFFF"));
-    input->SetAttribute(_T("textpadding"), _T("6,3,6,3"));
+    input->SetAttribute(_T("textpadding"), _T("6,2,6,2"));
     return input;
 }
 
@@ -57,7 +59,7 @@ CLabelUI* MakeFieldLabel(LPCTSTR text, int width) {
 CLabelUI* MakeHint(LPCTSTR text) {
     auto* hint = new CLabelUI();
     hint->SetText(text);
-    hint->SetFixedHeight(18);
+    hint->SetFixedHeight(21);
     hint->SetTextColor(0xFF808080);
     hint->SetFont(1);
     hint->SetTextStyle(DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
@@ -71,9 +73,10 @@ int ParseIntText(const CDuiString& text, bool* ok) {
         return 0;
     }
     char* end = nullptr;
+    errno = 0;
     const long value = std::strtol(narrow.c_str(), &end, 10);
-    *ok = (end != nullptr && *end == '\0');
-    return static_cast<int>(value);
+    *ok = (end != nullptr && *end == '\0' && errno != ERANGE && value >= INT_MIN && value <= INT_MAX);
+    return *ok ? static_cast<int>(value) : 0;
 }
 
 // 数值输入实时校验：越界/非整数时边框变红，恢复灰框表示有效。
@@ -166,9 +169,7 @@ SettingsWindow::SettingsWindow(const core::Settings& initial, DoneCallback on_do
 LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) {
     m_pm.Init(m_hWnd, GetManagerName(), this);
     appui::SetPaintManagerDpi(m_pm, appui::QueryWindowDpi(m_hWnd));
-    // 与主窗一致：默认微软雅黑 14（否则回落 DuiLib 内置宋体，字面明显不匹配）。
-    m_pm.SetDefaultFont(_T("微软雅黑"), 14, false, false, false, false);
-    m_pm.AddFont(1, _T("微软雅黑"), 12, false, false, false);
+    appui::SetInterfaceFont(m_pm, draft_.font_size);
 
     // 对齐 VB6 原版设置窗：左侧灰底分类导航（选中项白底），右侧为该分类的配置页。
     auto* root = new appui::FramedLayout<CHorizontalLayoutUI>();
@@ -180,8 +181,11 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     auto* nav = new CVerticalLayoutUI();
     nav->SetName(_T("settings_nav"));
     nav->SetFixedWidth(120);
-    nav->SetAttribute(_T("bkcolor"), _T("0xFFE6E6E6"));
+    const auto& colors = appui::Colors(draft_.theme);
+    nav->SetBkColor(colors.panel);
     nav->SetAttribute(_T("childpadding"), _T("0"));
+    nav->EnableScrollBar(true, false);
+    appui::StyleScrollbars(nav, colors.panel);
 
     auto make_nav_button = [&](LPCTSTR name, LPCTSTR text) {
         auto* button = new appui::ButtonUI();
@@ -190,10 +194,10 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
         button->SetFixedHeight(36);
         // 选中态走粘滞 active，配色对齐主窗分组列表：选中 D2D2D2、悬停 DCDCDC，
         // 与导航灰底 E6E6E6 同一灰阶体系（同 GroupListUI 的条目配色）。
-        button->SetStateColors(0x00000000, 0xFFDCDCDC, 0xFFD2D2D2);
+        button->SetStateColors(0, colors.group_hot, colors.group_selected);
         button->SetTextColor(0xFF1A1A1A);
         button->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        button->SetAttribute(_T("textpadding"), _T("20,0,8,0"));
+        button->SetAttribute(_T("textpadding"), _T("8,0,2,0"));
         button->SetAttribute(_T("bordercolor"), _T("0x00000000"));
         button->SetAttribute(_T("bordersize"), _T("0"));
         nav->Add(button);
@@ -249,6 +253,9 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 
     tray_check_ = make_check_row(page_behavior, _T("settings_tray_check"), _T("显示系统托盘图标"), draft_.tray_icon);
 
+    make_num_row(page_behavior, _T("悬停切组（毫秒）"), hover_delay_input_, _T("settings_hover_delay_input"));
+    page_behavior->Add(MakeHint(_T("0 关闭；建议 350，范围 100–1500。")));
+
     // —— 启动页 ——
     auto* page_startup = new CVerticalLayoutUI();
     page_startup->EnableScrollBar(true, false);
@@ -295,10 +302,13 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     page_window->Add(MakeHint(_T("宽 320–3840，高 220–2160，分组栏 80–600")));
 
     // 标签与选项分行，窄窗口下也能完整显示；分页已有纵向滚动。
-    auto make_options = [&](LPCTSTR label, const std::vector<LPCTSTR>& names,
+    auto make_options = [&](CVerticalLayoutUI* page, LPCTSTR label, const std::vector<LPCTSTR>& names,
                             const std::vector<LPCTSTR>& texts,
                             std::vector<appui::ButtonUI*>& buttons, int selected) {
-        page_window->Add(MakeHint(label));
+        auto* caption = MakeHint(label);
+        caption->SetAttribute(_T("padding"), _T("0,8,0,0"));
+        caption->SetTextColor(0xFF49596D);
+        page->Add(caption);
         auto* row = new CHorizontalLayoutUI();
         row->SetFixedHeight(28);
         row->SetAttribute(_T("childpadding"), _T("4"));
@@ -314,17 +324,17 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
             row->Add(button);
             buttons.push_back(button);
         }
-        page_window->Add(row);
+        page->Add(row);
     };
     const int icon_sizes[] = {16, 20, 24, 32};
     int icon_index = 1;
     for (int i = 0; i < 4; ++i) if (draft_.icon_size == icon_sizes[i]) icon_index = i;
     draft_.icon_size = icon_sizes[icon_index];
     draft_.list_density = std::clamp(draft_.list_density, 0, 2);
-    make_options(_T("图标大小（逻辑像素）"),
+    make_options(page_window, _T("图标大小（逻辑像素）"),
                  {_T("settings_icon_16"), _T("settings_icon_20"), _T("settings_icon_24"), _T("settings_icon_32")},
                  {_T("16"), _T("20"), _T("24"), _T("32")}, icon_size_buttons_, icon_index);
-    make_options(_T("列表密度"),
+    make_options(page_window, _T("列表密度"),
                  {_T("settings_density_0"), _T("settings_density_1"), _T("settings_density_2")},
                  {_T("紧凑"), _T("标准"), _T("宽松")}, density_buttons_, draft_.list_density);
 
@@ -337,6 +347,51 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     make_num_row(page_backup, _T("滚动快照保留份数"), backup_rolling_input_, _T("settings_rolling_input"));
     make_num_row(page_backup, _T("每日快照保留天数"), backup_daily_input_, _T("settings_daily_input"));
     page_backup->Add(MakeHint(_T("滚动 2–20 份，每日 3–90 天。")));
+
+    // 原有四个分页索引保持不变，新分页追加在后面。
+    auto* page_appearance = new CVerticalLayoutUI();
+    page_appearance->EnableScrollBar(true, false);
+    appui::StyleScrollbars(page_appearance);
+    page_appearance->SetVisible(false);
+    content->Add(page_appearance);
+    groups_on_right_check_ = make_check_row(page_appearance, _T("settings_groups_on_right_check"), _T("分组栏显示在右侧"), draft_.groups_on_right);
+    snap_edges_check_ = make_check_row(page_appearance, _T("settings_snap_edges_check"), _T("窗口吸附屏幕边缘"), draft_.snap_edges);
+    const int font_sizes[] = {12, 14, 16};
+    int font_index = 1;
+    for (int i = 0; i < 3; ++i) if (draft_.font_size == font_sizes[i]) font_index = i;
+    draft_.font_size = font_sizes[font_index];
+    const int opacities[] = {80, 90, 100};
+    int opacity_index = 2;
+    for (int i = 0; i < 3; ++i) if (draft_.opacity_percent == opacities[i]) opacity_index = i;
+    draft_.opacity_percent = opacities[opacity_index];
+    if (draft_.theme < 0 || draft_.theme > 2) draft_.theme = 0;
+    make_options(page_appearance, _T("字体大小"),
+                 {_T("settings_font_12"), _T("settings_font_14"), _T("settings_font_16")},
+                 {_T("12"), _T("14"), _T("16")}, font_size_buttons_, font_index);
+    make_options(page_appearance, _T("窗口不透明度"),
+                 {_T("settings_opacity_80"), _T("settings_opacity_90"), _T("settings_opacity_100")},
+                 {_T("80%"), _T("90%"), _T("100%")}, opacity_buttons_, opacity_index);
+    make_options(page_appearance, _T("主题"),
+                 {_T("settings_theme_0"), _T("settings_theme_1"), _T("settings_theme_2")},
+                 {_T("经典"), _T("海蓝"), _T("青绿")}, theme_buttons_, draft_.theme);
+
+    auto* page_search = new CVerticalLayoutUI();
+    page_search->EnableScrollBar(true, false);
+    appui::StyleScrollbars(page_search);
+    page_search->SetVisible(false);
+    content->Add(page_search);
+    command_mode_check_ = make_check_row(page_search, _T("settings_command_mode_check"), _T("启用搜索框命令模式"), draft_.command_mode);
+    page_search->Add(MakeHint(_T("开启后：< 运行，> 命令，执行前确认。")));
+    page_search->Add(MakeHint(_T("示例：< notepad.exe 或 > echo hello")));
+    page_search->Add(MakeHint(_T("关闭时本地命令只作为文字搜索。")));
+    auto* web_hint = MakeHint(_T(": 或 / 搜网页，例：: 电路设计"));
+    web_hint->SetAttribute(_T("padding"), _T("0,12,0,0"));
+    page_search->Add(web_hint);
+    page_search->Add(MakeHint(_T(":b 百度、:bing 必应、:g 谷歌。")));
+    if (draft_.search_engine < 0 || draft_.search_engine > 2) draft_.search_engine = 0;
+    make_options(page_search, _T("默认搜索引擎"),
+                 {_T("settings_search_engine_0"), _T("settings_search_engine_1"), _T("settings_search_engine_2")},
+                 {_T("百度"), _T("必应"), _T("谷歌")}, search_engine_buttons_, draft_.search_engine);
 
     auto* actions = new CHorizontalLayoutUI();
     actions->SetFixedHeight(30);
@@ -352,8 +407,10 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     nav_buttons_ = {make_nav_button(_T("settings_nav_0"), _T("行为")),
                     make_nav_button(_T("settings_nav_1"), _T("启动")),
                     make_nav_button(_T("settings_nav_2"), _T("窗口")),
-                    make_nav_button(_T("settings_nav_3"), _T("备份"))};
-    pages_ = {page_behavior, page_startup, page_window, page_backup};
+                    make_nav_button(_T("settings_nav_3"), _T("备份")),
+                    make_nav_button(_T("settings_nav_4"), _T("外观")),
+                    make_nav_button(_T("settings_nav_5"), _T("搜索"))};
+    pages_ = {page_behavior, page_startup, page_window, page_backup, page_appearance, page_search};
     nav_buttons_[0]->SetActive(true);
 
     m_pm.AttachDialog(root);
@@ -366,6 +423,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     panel_input_->SetText(std::to_wstring(static_cast<int>(draft_.group_panel_width)).c_str());
     backup_rolling_input_->SetText(std::to_wstring(draft_.backup_rolling_count).c_str());
     backup_daily_input_->SetText(std::to_wstring(draft_.backup_daily_days).c_str());
+    hover_delay_input_->SetText(std::to_wstring(draft_.hover_delay_ms).c_str());
 
     bHandled = TRUE;
     return 0;
@@ -393,6 +451,7 @@ bool SettingsWindow::PointOnEditableControl(POINT pt) const {
     if (name == _T("settings_hotkey_input") || name == _T("settings_width_input") ||
         name == _T("settings_height_input") || name == _T("settings_panel_input") ||
         name == _T("settings_rolling_input") || name == _T("settings_daily_input") ||
+        name == _T("settings_hover_delay_input") ||
         _tcsstr(name, _T("_check")) != nullptr) {
         return true;
     }
@@ -422,13 +481,13 @@ void SettingsWindow::CancelHotkeyCapture() {
 }
 
 void SettingsWindow::SelectPage(int index) {
-    if (index < 0 || index >= 4 || index == current_page_) {
+    if (index < 0 || static_cast<std::size_t>(index) >= pages_.size() || index == current_page_) {
         return;
     }
     current_page_ = index;
-    for (int i = 0; i < 4; ++i) {
-        pages_[i]->SetVisible(i == index);
-        nav_buttons_[i]->SetActive(i == index);
+    for (std::size_t i = 0; i < pages_.size(); ++i) {
+        pages_[i]->SetVisible(static_cast<int>(i) == index);
+        nav_buttons_[i]->SetActive(static_cast<int>(i) == index);
     }
     m_pm.NeedUpdate();
 }
@@ -459,6 +518,18 @@ void SettingsWindow::Confirm() {
     next.auto_hide = autohide_check_->IsChecked();
     next.tray_icon = tray_check_->IsChecked();
     next.follow_cursor = follow_cursor_check_->IsChecked();
+    next.groups_on_right = groups_on_right_check_->IsChecked();
+    next.snap_edges = snap_edges_check_->IsChecked();
+    next.command_mode = command_mode_check_->IsChecked();
+    const int hover_delay = ParseIntText(hover_delay_input_->GetText(), &ok);
+    if (!ok || (hover_delay != 0 && (hover_delay < 100 || hover_delay > 1500))) {
+        SelectPage(0);
+        ::UpdateWindow(m_hWnd);
+        appui::RevealControl(pages_[0], hover_delay_input_);
+        ::MessageBoxW(m_hWnd, L"悬停延迟需为 0（关闭）或 100–1500 毫秒的整数", L"设置", MB_ICONWARNING);
+        return;
+    }
+    next.hover_delay_ms = hover_delay;
 
     const int width = ParseIntText(width_input_->GetText(), &ok);
     if (!ok || width < 320 || width > 3840) {
@@ -507,10 +578,12 @@ void SettingsWindow::CycleInputFocus() {
         DuiLib::CEditUI* input;
         int page;
     } order[] = {{hotkey_input_, 1}, {width_input_, 2}, {height_input_, 2},
-                 {panel_input_, 2}, {backup_rolling_input_, 3}, {backup_daily_input_, 3}};
+                 {panel_input_, 2}, {backup_rolling_input_, 3}, {backup_daily_input_, 3},
+                 {hover_delay_input_, 0}};
     // Tab 只在当前页内轮换（其余页的输入框不可见，聚焦会落到空处）。
-    for (int step = 0; step < 6; ++step) {
-        focus_index_ = (focus_index_ + 1) % 6;
+    constexpr int count = static_cast<int>(sizeof(order) / sizeof(order[0]));
+    for (int step = 0; step < count; ++step) {
+        focus_index_ = (focus_index_ + 1) % count;
         if (order[focus_index_].page != current_page_) {
             continue;
         }
@@ -646,6 +719,12 @@ void SettingsWindow::Notify(TNotifyUI& msg) {
             ValidateRangeInput(backup_rolling_input_, 2, 20);
         } else if (name == _T("settings_daily_input")) {
             ValidateRangeInput(backup_daily_input_, 3, 90);
+        } else if (name == _T("settings_hover_delay_input")) {
+            bool ok = false;
+            const int value = ParseIntText(hover_delay_input_->GetText(), &ok);
+            const bool valid = ok && (value == 0 || (value >= 100 && value <= 1500));
+            hover_delay_input_->SetAttribute(_T("bordercolor"), valid ? _T("0xFFD2D2D2") : _T("0xFFD5303A"));
+            hover_delay_input_->NeedUpdate();
         }
         return;
     }
@@ -655,9 +734,9 @@ void SettingsWindow::Notify(TNotifyUI& msg) {
     }
     if (_tcscmp(msg.sType, DUI_MSGTYPE_CLICK) == 0 && msg.pSender != nullptr) {
         const CDuiString name = msg.pSender->GetName();
-        for (int i = 0; i < 4; ++i) {
+        for (std::size_t i = 0; i < nav_buttons_.size(); ++i) {
             if (name == nav_buttons_[i]->GetName()) {
-                SelectPage(i);
+                SelectPage(static_cast<int>(i));
                 return;
             }
         }
@@ -678,6 +757,22 @@ void SettingsWindow::Notify(TNotifyUI& msg) {
                 return;
             }
         }
+        auto select_option = [&](const std::vector<appui::ButtonUI*>& buttons, int& field, const int* values) {
+            for (std::size_t i = 0; i < buttons.size(); ++i) {
+                if (msg.pSender != buttons[i]) continue;
+                field = values[i];
+                for (std::size_t j = 0; j < buttons.size(); ++j) buttons[j]->SetActive(i == j);
+                return true;
+            }
+            return false;
+        };
+        const int fonts[] = {12, 14, 16};
+        const int opacity[] = {80, 90, 100};
+        const int indices[] = {0, 1, 2};
+        if (select_option(font_size_buttons_, draft_.font_size, fonts) ||
+            select_option(opacity_buttons_, draft_.opacity_percent, opacity) ||
+            select_option(theme_buttons_, draft_.theme, indices) ||
+            select_option(search_engine_buttons_, draft_.search_engine, indices)) return;
         if (name == _T("settings_ok")) {
             Confirm();
             return;

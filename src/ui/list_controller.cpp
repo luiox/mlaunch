@@ -40,7 +40,7 @@ void ListController::RenderGroups() {
     }
 
     for (const auto* group : groups) {
-        auto* row = new appui::GroupRowUI();
+        auto* row = new appui::GroupRowUI(owner_.backend_.CurrentSettings().theme);
         constexpr int group_heights[] = {27, 33, 40};
         row->SetFixedHeight(group_heights[owner_.backend_.CurrentSettings().list_density]);
         // 选中/悬停高亮由 GroupListUI 列表级 item 色控制（对齐 Poner 灰阶）。
@@ -60,7 +60,7 @@ void ListController::RenderGroups() {
         name->SetText(display_name.c_str());
         // 对齐参考图采样：分组名在面板内水平居中（Common/IDE 等中心 ≈ 面板中心）。
         name->SetTextColor(0xFF1A1A1A);
-        name->SetTextStyle(DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        name->SetTextStyle(DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         row->Add(name);
 
         owner_.groups_list_->Add(row);
@@ -76,7 +76,7 @@ void ListController::RenderItems() {
     const auto& settings = owner_.backend_.CurrentSettings();
     const int icon_size = settings.icon_size;
     constexpr int vertical_padding[] = {4, 8, 14};
-    const int row_height = (std::max)(20, icon_size) + vertical_padding[settings.list_density];
+    const int row_height = (std::max)({20, settings.font_size + 6, icon_size}) + vertical_padding[settings.list_density];
     owner_.items_list_->RemoveAll();
     owner_.item_ids_.clear();
     owner_.item_group_ids_.clear();
@@ -101,7 +101,7 @@ void ListController::RenderItems() {
         const auto title = show_group ? item.name + "  [" + group.name + "]" : item.name;
         name->SetText(launcher::util::Utf8ToWide(title).c_str());
         name->SetTextColor(item.enabled ? 0xFF1A1A1A : 0xFF909090);
-        name->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        name->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         row->Add(name);
         if (item.pinned && !show_group && !group.hidden) {
             auto* star = new CLabelUI();
@@ -176,7 +176,7 @@ void ListController::RenderItems() {
                 auto* label = new CLabelUI();
                 label->SetText(hint.c_str());
                 label->SetTextColor(0xFF808689);
-                label->SetTextStyle(DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                label->SetTextStyle(DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
                 row->Add(label);
 
                 owner_.items_list_->Add(row);
@@ -190,7 +190,7 @@ void ListController::RenderItems() {
         if (active_cmd != launcher::constants::search_cmd::kNone) {
             auto add_command_row = [&](const std::wstring& label, const std::wstring& desc, int cmd_id) {
                 auto* row = new CListContainerElementUI();
-                row->SetFixedHeight(desc.empty() ? row_height : (std::max)(40, row_height));
+                row->SetFixedHeight(desc.empty() ? row_height : (std::max)(2 * settings.font_size + 12, row_height));
                 row->SetAttribute(_T("inset"), _T("4,0,4,0"));
                 row->SetAttribute(_T("childpadding"), _T("10"));
                 row->SetAttribute(_T("childvalign"), _T("vcenter"));
@@ -205,15 +205,15 @@ void ListController::RenderItems() {
 
                 auto* name = new CLabelUI();
                 name->SetText(label.c_str());
-                name->SetTextColor(0xFF1A73E8);
-                name->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                name->SetTextColor(appui::Colors(settings.theme).accent);
+                name->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
                 text_layout->Add(name);
 
                 if (!desc.empty()) {
                     auto* desc_label = new CLabelUI();
                     desc_label->SetText(desc.c_str());
                     desc_label->SetTextColor(0xFF808689);
-                    desc_label->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                    desc_label->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
                     desc_label->SetAttribute(_T("font"), _T("1"));
                     text_layout->Add(desc_label);
                 }

@@ -43,7 +43,7 @@ CEditUI* MakeInput(LPCTSTR name) {
     input->SetAttribute(_T("bordercolor"), _T("0xFFD2D2D2"));
     input->SetAttribute(_T("bordersize"), _T("1"));
     input->SetAttribute(_T("bkcolor"), _T("0xFFFFFFFF"));
-    input->SetAttribute(_T("textpadding"), _T("6,3,6,3"));
+    input->SetAttribute(_T("textpadding"), _T("6,2,6,2"));
     return input;
 }
 
@@ -55,8 +55,8 @@ CEditUI* MakeInput(LPCTSTR name) {
 CLabelUI* MakeFieldLabel(LPCTSTR text) {
     auto* label = new CLabelUI();
     label->SetText(text);
-    // 60px：容纳 4 个汉字（起始位置），38px 会截成"起始位"。
-    label->SetFixedWidth(60);
+    // 即使选用 16px 的字体也能容纳“起始位置”。
+    label->SetFixedWidth(68);
     label->SetTextColor(0xFF1A1A1A);
     label->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     return label;
@@ -87,9 +87,7 @@ ItemEditWindow::ItemEditWindow(AppWindow& owner,
 LRESULT ItemEditWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) {
     m_pm.Init(m_hWnd, GetManagerName(), this);
     appui::SetPaintManagerDpi(m_pm, appui::QueryWindowDpi(m_hWnd));
-    // 与主窗一致：默认微软雅黑 14（否则回落 DuiLib 内置宋体，字面明显不匹配）。
-    m_pm.SetDefaultFont(_T("微软雅黑"), 14, false, false, false, false);
-    m_pm.AddFont(1, _T("微软雅黑"), 12, false, false, false);
+    appui::SetInterfaceFont(m_pm, owner_.backend().CurrentSettings().font_size);
 
     auto* root = new appui::FramedLayout<CVerticalLayoutUI>();
     root->SetAttribute(_T("bkcolor"), _T("0xFFFFFFFF"));
@@ -126,7 +124,7 @@ LRESULT ItemEditWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     top_row->Add(left_col);
 
     auto* right_col = new CVerticalLayoutUI();
-    right_col->SetFixedWidth(124);
+    right_col->SetFixedWidth(owner_.backend().CurrentSettings().font_size == 16 ? 144 : 124);
     right_col->SetAttribute(_T("childpadding"), _T("4"));
     right_col->SetAttribute(_T("childalign"), _T("center"));
     icon_preview_ = new FileIconControl();
@@ -178,14 +176,14 @@ LRESULT ItemEditWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     // 灰字提示
     auto* hint1 = new CLabelUI();
     hint1->SetText(_T("目标可以指向文件、文件夹、网址。支持相对路径与环境变量。"));
-    hint1->SetFixedHeight(18);
+    hint1->SetFixedHeight(20);
     hint1->SetTextColor(0xFF808080);
     hint1->SetFont(1);
     hint1->SetTextStyle(DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
     form_->Add(hint1);
     auto* hint2 = new CLabelUI();
     hint2->SetText(_T("%rp%/%pr%: 程序目录    %rr%/%cr%: 所在盘根目录"));
-    hint2->SetFixedHeight(18);
+    hint2->SetFixedHeight(20);
     hint2->SetTextColor(0xFF808080);
     hint2->SetFont(1);
     hint2->SetTextStyle(DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);

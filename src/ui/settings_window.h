@@ -34,10 +34,10 @@ public:
 
 protected:
     void Confirm();
-    /** @brief 切换左侧导航分页（0 行为 / 1 启动 / 2 窗口 / 3 备份）。 */
+    /** @brief 切换左侧导航分页（0 行为 / 1 启动 / 2 窗口 / 3 备份 / 4 外观 / 5 搜索）。 */
     void SelectPage(int index);
     bool PointOnEditableControl(POINT pt) const;
-    /** @brief Tab 轮换：热键 → 宽 → 高 → 分组栏宽度 → 滚动备份数 → 每日天数。 */
+    /** @brief Tab 轮换：当前页内轮换可编辑输入框，包含悬停延迟。 */
     void CycleInputFocus();
     /** @brief 热键捕获：点击输入框进入，录制下一个组合键。 */
     void StartHotkeyCapture();
@@ -72,6 +72,14 @@ private:
     appui::CheckBoxUI* autohide_check_ = nullptr;
     appui::CheckBoxUI* tray_check_ = nullptr;
     appui::CheckBoxUI* follow_cursor_check_ = nullptr;
+    appui::CheckBoxUI* groups_on_right_check_ = nullptr;
+    appui::CheckBoxUI* snap_edges_check_ = nullptr;
+    appui::CheckBoxUI* command_mode_check_ = nullptr;
+    DuiLib::CEditUI* hover_delay_input_ = nullptr;
+    std::vector<appui::ButtonUI*> font_size_buttons_;
+    std::vector<appui::ButtonUI*> opacity_buttons_;
+    std::vector<appui::ButtonUI*> theme_buttons_;
+    std::vector<appui::ButtonUI*> search_engine_buttons_;
     DuiLib::CEditUI* width_input_ = nullptr;
     DuiLib::CEditUI* height_input_ = nullptr;
     DuiLib::CEditUI* panel_input_ = nullptr;

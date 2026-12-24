@@ -27,6 +27,12 @@ struct Theme {
 
 const Theme& GetTheme();
 
+struct Palette {
+    DWORD panel, group_hot, group_selected, item_hot, item_selected, accent;
+};
+const Palette& Colors(int theme);
+void SetInterfaceFont(DuiLib::CPaintManagerUI& manager, int size);
+
 // 此 fork 的 CButtonUI 状态色只能走图片（normalbkcolor 等属性不存在，
 // 会被静默忽略导致按钮无底色），这里在 PaintStatusImage 里按状态自绘纯色。
 class ButtonUI : public DuiLib::CButtonUI {
@@ -89,7 +95,10 @@ public:
 // 列表级 item 背景只能填色，描边在行自身 DoPaint 末尾补画（盖过子控件）。
 class GroupRowUI : public DuiLib::CListContainerElementUI {
 public:
+    explicit GroupRowUI(int theme) : theme_(theme) {}
     LPCTSTR GetClass() const override { return _T("AppGroupRow"); }
+private:
+    int theme_;
 
 protected:
     bool DoPaint(DuiLib::UIRender* pRender, const DuiLib::CDuiRect& rcPaint, DuiLib::CControlUI* pStopControl) override;

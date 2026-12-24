@@ -1,4 +1,5 @@
 #include "ui_controls.h"
+#include <algorithm>
 
 using namespace DuiLib;
 
@@ -7,6 +8,20 @@ namespace appui {
 const Theme& GetTheme() {
     static const Theme theme{};
     return theme;
+}
+
+const Palette& Colors(int theme) {
+    static constexpr Palette palettes[] = {
+        {0xFFE6E6E6, 0xFFDCDCDC, 0xFFD2D2D2, 0xFFF5F5F5, 0xFFE0E0E0, 0xFF1A73E8},
+        {0xFFEAF2FC, 0xFFDBE9FA, 0xFFC4DDF9, 0xFFF0F6FF, 0xFFDCEBFF, 0xFF1865B5},
+        {0xFFE6F3EF, 0xFFD7EBE5, 0xFFBCE3D7, 0xFFEFF9F6, 0xFFD4F1E7, 0xFF087960},
+    };
+    return palettes[theme >= 0 && theme <= 2 ? theme : 0];
+}
+
+void SetInterfaceFont(CPaintManagerUI& manager, int size) {
+    manager.SetDefaultFont(_T("微软雅黑"), size, false, false, false, false);
+    manager.AddFont(1, _T("微软雅黑"), (std::max)(11, size - 2), false, false, false);
 }
 
 void ButtonUI::SetStateColors(DWORD normal, DWORD hot, DWORD pushed) {
@@ -189,7 +204,12 @@ TitleBarUI::TitleBarUI() {
 bool GroupRowUI::DoPaint(DuiLib::UIRender* pRender, const DuiLib::CDuiRect& rcPaint, DuiLib::CControlUI* pStopControl) {
     const bool handled = CListContainerElementUI::DoPaint(pRender, rcPaint, pStopControl);
     if (IsSelected()) {
-        pRender->DrawRect(m_rcItem, 1, 0xFFCDCDCD);
+        if (theme_ == 0) pRender->DrawRect(m_rcItem, 1, 0xFFCDCDCD);
+        else {
+            auto marker = m_rcItem;
+            marker.right = marker.left + m_pManager->GetDPIObj()->ScaleInt(3);
+            pRender->DrawColor(marker, CDuiSize(0, 0), Colors(theme_).accent);
+        }
     }
     return handled;
 }
