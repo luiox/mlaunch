@@ -32,6 +32,11 @@ bool AppWindow::HandleLauncherKey(MSG* msg) {
     const bool main_focus = msg->hwnd == m_hWnd;
     const bool group_dialog_visible = group_dialog_ != nullptr && group_dialog_->IsVisible();
     if (msg->message == WM_KEYDOWN && msg->wParam == VK_ESCAPE) {
+        if (list_drag_prepared_) {
+            discard_drag_release_ = true;
+            FinishListDrag(-1);
+            return true;
+        }
         if (group_dialog_visible) {
             CloseGroupDialog();
             return true;
@@ -120,10 +125,6 @@ int AppWindow::HitTestListIndex(CListUI* list, const POINT& client_point) const 
 }
 
 void AppWindow::ResetListDragState() {
-    if (list_drag_polling_) {
-        ::KillTimer(m_hWnd, launcher::constants::timer::kListDragPoll);
-        list_drag_polling_ = false;
-    }
     drag_list_kind_ = DragListKind::None;
     list_drag_prepared_ = false;
     list_dragging_ = false;
@@ -133,71 +134,65 @@ void AppWindow::ResetListDragState() {
     list_drag_down_point_.y = 0;
 }
 
-bool AppWindow::CommitListDragReorder() {
+bool AppWindow::ConfirmReorder(const std::wstring& prompt) const {
     if (backend_.CurrentSettings().lock_order) return false;
-    if (list_drag_from_index_ < 0 || list_drag_hover_index_ < 0 || list_drag_from_index_ == list_drag_hover_index_) {
-        return false;
-    }
+    return !backend_.CurrentSettings().confirm_reorder ||
+        ::MessageBoxW(m_hWnd, prompt.c_str(), L"确认调整顺序",
+                      MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES;
+}
 
+void AppWindow::FinishListDrag(int target) {
+    const bool groups = drag_list_kind_ == DragListKind::Groups;
+    const int from = list_drag_from_index_;
+    // ReleaseCapture and the modal dialog both dispatch messages synchronously.
+    // End the gesture before either can cause a second commit.
+    ResetListDragState();
+    if (::GetCapture() == m_hWnd) ::ReleaseCapture();
+
+    auto* list = groups ? groups_list_ : items_list_;
+    const auto& ids = groups ? group_ids_ : item_ids_;
+    const auto& previous = groups ? active_group_id_ : selected_item_id_;
+    const auto old = std::find(ids.begin(), ids.end(), previous);
+    if (list) list->SelectItem(old == ids.end() ? -1 : static_cast<int>(old - ids.begin()), false);
+    const int count = static_cast<int>(ids.size());
+    if (search_mode_ || from < 0 || from >= count || target < 0 || target >= count || from == target) return;
+    const auto id = ids[from];
+    const auto group_id = active_group_id_;
+    std::wstring label;
+    if (groups) {
+        if (backend_.IsRecycleBinId(id) || backend_.IsRecycleBinId(ids[target])) return;
+        const auto& all = backend_.Data().groups;
+        const auto it = std::find_if(all.begin(), all.end(), [&](const auto& group) { return group.id == id; });
+        if (it == all.end()) return;
+        label = L"分组「" + launcher::util::Utf8ToWide(it->name) + L"」";
+    } else {
+        const auto* group = FindActiveGroup();
+        if (!group || group->hidden || from >= static_cast<int>(group->items.size())) return;
+        const auto& item = group->items[from];
+        if (item.id != id) return;
+        label = item.name.empty() ? L"空白项" : L"条目「" + launcher::util::Utf8ToWide(item.name) + L"」";
+    }
+    if (!ConfirmReorder(L"将" + label + L"从第 " + std::to_wstring(from + 1) + L" 位移到第 " +
+                        std::to_wstring(target + 1) + L" 位吗？")) return;
     std::string error;
-    if (drag_list_kind_ == DragListKind::Groups) {
-        if (list_drag_from_index_ >= static_cast<int>(group_ids_.size()) || list_drag_hover_index_ >= static_cast<int>(group_ids_.size())) {
-            return false;
-        }
-
-        const std::string dragged_group_id = group_ids_[list_drag_from_index_];
-        const std::string hover_group_id = group_ids_[list_drag_hover_index_];
-        if (backend_.IsRecycleBinId(dragged_group_id) || backend_.IsRecycleBinId(hover_group_id)) {
-            status_.Warn("回收站位置固定，不可拖动");
-            return false;
-        }
-
-        if (!backend_.ReorderGroup(dragged_group_id, list_drag_hover_index_, &error)) {
+    if (groups) {
+        if (!backend_.ReorderGroup(id, target, &error)) {
             status_.Error("分组排序失败：" + error);
-            return false;
+            return;
         }
-
         RenderGroups();
-        SelectGroupByIndex(list_drag_hover_index_);
-        m_pm.NeedUpdate();
+        SelectGroupByIndex(target);
         status_.Info("分组已调整顺序");
-        return true;
-    }
-
-    if (drag_list_kind_ == DragListKind::Items) {
-        if (search_mode_) {
-            status_.Warn("搜索模式下不可调整条目顺序");
-            return false;
-        }
-        if (list_drag_from_index_ >= static_cast<int>(item_ids_.size()) || list_drag_hover_index_ >= static_cast<int>(item_ids_.size())) {
-            return false;
-        }
-        if (active_group_id_.empty()) {
-            return false;
-        }
-
-        const std::string dragged_item_id = item_ids_[list_drag_from_index_];
-        if (!backend_.ReorderItemInGroup(active_group_id_, dragged_item_id, list_drag_hover_index_, &error)) {
+    } else {
+        if (!backend_.ReorderItemInGroup(group_id, id, target, &error)) {
             status_.Error("条目排序失败：" + error);
-            return false;
+            return;
         }
-
         RenderItems();
-        m_pm.NeedUpdate();
-        if (items_list_ != nullptr) {
-            items_list_->SelectItem(list_drag_hover_index_, false);
-        }
-        if (list_drag_hover_index_ >= 0 && list_drag_hover_index_ < static_cast<int>(item_ids_.size())) {
-            selected_item_id_ = item_ids_[list_drag_hover_index_];
-            if (list_drag_hover_index_ < static_cast<int>(item_group_ids_.size())) {
-                selected_item_group_id_ = item_group_ids_[list_drag_hover_index_];
-            }
-        }
+        SelectItemByIndex(target);
         status_.Info("条目已调整顺序");
-        return true;
     }
-
-    return false;
+    m_pm.NeedUpdate();
 }
 
 void AppWindow::HandleFileDrop(HDROP drop_handle) {
@@ -372,8 +367,9 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
 
         // 先初始化拖拽状态，再根据鼠标命中区域决定是否进入列表拖拽准备态。
         ResetListDragState();
+        discard_drag_release_ = false;
         // 顺序锁定时禁用列表拖拽重排（分组/条目）。
-        if (!backend_.CurrentSettings().lock_order && !search_mode_) {
+        if (!backend_.CurrentSettings().lock_order && !search_mode_ && (!group_dialog_ || !group_dialog_->IsVisible())) {
             const int group_index = HitTestListIndex(groups_list_, pt);
             if (group_index >= 0) {
                 drag_list_kind_ = DragListKind::Groups;
@@ -382,8 +378,6 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
                 list_drag_from_index_ = group_index;
                 list_drag_hover_index_ = group_index;
                 SetCapture(m_hWnd);
-                ::SetTimer(m_hWnd, launcher::constants::timer::kListDragPoll, 16, nullptr);
-                list_drag_polling_ = true;
             } else {
                 const int item_index = HitTestListIndex(items_list_, pt);
                 if (item_index >= 0) {
@@ -393,8 +387,6 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
                     list_drag_from_index_ = item_index;
                     list_drag_hover_index_ = item_index;
                     SetCapture(m_hWnd);
-                    ::SetTimer(m_hWnd, launcher::constants::timer::kListDragPoll, 16, nullptr);
-                    list_drag_polling_ = true;
                 }
             }
         }
@@ -428,8 +420,8 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         const int dx = std::abs(pt.x - list_drag_down_point_.x);
         const int dy = std::abs(pt.y - list_drag_down_point_.y);
         if ((wParam & MK_LBUTTON) == 0) {
-            ResetListDragState();
-            if (::GetCapture() == m_hWnd) ::ReleaseCapture();
+            discard_drag_release_ = true;
+            FinishListDrag(-1);
             bHandled = TRUE;
             return 0;
         }
@@ -499,11 +491,16 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         return 0;
     }
 
+    if (uMsg == WM_LBUTTONUP && discard_drag_release_) {
+        discard_drag_release_ = false;
+        bHandled = TRUE;
+        return 0;
+    }
+
     if (uMsg == WM_LBUTTONUP && list_dragging_) {
-        // ReleaseCapture synchronously sends WM_CAPTURECHANGED: clear the drag first.
-        CommitListDragReorder();
-        ResetListDragState();
-        if (::GetCapture() == m_hWnd) ::ReleaseCapture();
+        const POINT drop{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+        auto* list = drag_list_kind_ == DragListKind::Groups ? groups_list_ : items_list_;
+        FinishListDrag(HitTestListIndex(list, drop));
         bHandled = TRUE;
         return 0;
     }
@@ -525,16 +522,10 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         return 0;
     }
 
-    if (uMsg == WM_CAPTURECHANGED && (list_dragging_ || list_drag_prepared_)) {
-        const bool left_down = (::GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
-        if (!left_down) {
-            if (list_dragging_) {
-                CommitListDragReorder();
-            }
-            ResetListDragState();
-            bHandled = TRUE;
-            return 0;
-        }
+    // Losing capture is not a drop. Only an actual mouse-up on a row can reorder.
+    if ((uMsg == WM_CAPTURECHANGED || uMsg == WM_CANCELMODE) && list_drag_prepared_) {
+        discard_drag_release_ = true;
+        FinishListDrag(-1);
     }
 
     // 拖动期间沿用 DuiLib 的双缓冲绘制。仅移动不重排，缩放由 OnSize 处理。
@@ -550,59 +541,6 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         ::KillTimer(m_hWnd, launcher::constants::timer::kUiStateSave);
         ui_state_timer_active_ = false;
         FlushUiStateIfDirty();
-        bHandled = TRUE;
-        return 0;
-    }
-
-    if (uMsg == WM_TIMER && wParam == launcher::constants::timer::kListDragPoll) {
-        if (!(list_drag_prepared_ || list_dragging_)) {
-            ::KillTimer(m_hWnd, launcher::constants::timer::kListDragPoll);
-            list_drag_polling_ = false;
-            bHandled = TRUE;
-            return 0;
-        }
-
-        POINT pt_screen{};
-        ::GetCursorPos(&pt_screen);
-        POINT pt = pt_screen;
-        ::ScreenToClient(m_hWnd, &pt);
-
-        const bool left_down = (::GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
-        if (!left_down) {
-            if (list_dragging_) {
-                CommitListDragReorder();
-            }
-            ResetListDragState();
-            if (::GetCapture() == m_hWnd) ::ReleaseCapture();
-            bHandled = TRUE;
-            return 0;
-        }
-
-        if (list_drag_prepared_ && !list_dragging_) {
-            const int dx = std::abs(pt.x - list_drag_down_point_.x);
-            const int dy = std::abs(pt.y - list_drag_down_point_.y);
-            if ((std::max)(dx, dy) >= m_pm.GetDPIObj()->ScaleInt(kListDragStartThreshold)) {
-                list_dragging_ = true;
-            }
-        }
-
-        if (list_dragging_) {
-            CListUI* target_list = nullptr;
-            if (drag_list_kind_ == DragListKind::Groups) {
-                target_list = groups_list_;
-            } else if (drag_list_kind_ == DragListKind::Items) {
-                target_list = items_list_;
-            }
-
-            const int hover_index = HitTestListIndex(target_list, pt);
-            if (hover_index >= 0 && hover_index != list_drag_hover_index_) {
-                list_drag_hover_index_ = hover_index;
-                if (target_list != nullptr) {
-                    target_list->SelectItem(hover_index, false);
-                }
-            }
-        }
-
         bHandled = TRUE;
         return 0;
     }

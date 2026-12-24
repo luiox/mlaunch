@@ -80,7 +80,6 @@ constexpr UINT kFocusGroupRenameMsg = WM_APP + 0x1D;
 
 namespace timer {
 constexpr UINT_PTR kUiStateSave = 0x4E53;
-constexpr UINT_PTR kListDragPoll = 0x4E54;
 constexpr UINT_PTR kStatusToast = 0x4E55;
 } // namespace timer
 

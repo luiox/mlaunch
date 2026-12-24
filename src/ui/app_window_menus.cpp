@@ -309,34 +309,23 @@ void AppWindow::ExecuteMainCommand(UINT command_id) {
     case launcher::constants::command::kMainConvertAbsolute:
         ConvertItemPathsMenu(false);
         return;
-    case launcher::constants::command::kMainSortByName: {
-        const core::Group* group = FindActiveGroup();
-        if (group == nullptr) {
-            status_.Warn("请先选择分组");
-            return;
-        }
-        std::string error;
-        if (!backend_.SortGroupItemsByName(group->id, &error)) {
-            status_.Error("排序失败：" + error);
-            return;
-        }
-        RenderItems();
-        status_.Info("已按名称排序");
-        return;
-    }
+    case launcher::constants::command::kMainSortByName:
     case launcher::constants::command::kMainSortByCount: {
         const core::Group* group = FindActiveGroup();
-        if (group == nullptr) {
-            status_.Warn("请先选择分组");
-            return;
-        }
+        if (!group || group->hidden || group->items.size() < 2) return;
+        const bool by_name = command_id == launcher::constants::command::kMainSortByName;
+        const auto id = group->id;
+        if (!ConfirmReorder(L"将分组「" + launcher::util::Utf8ToWide(group->name) + L"」按" +
+                            (by_name ? L"名称" : L"使用频率") + L"排序吗？")) return;
         std::string error;
-        if (!backend_.SortGroupItemsByLaunchCount(group->id, &error)) {
+        const bool ok = by_name ? backend_.SortGroupItemsByName(id, &error)
+                                : backend_.SortGroupItemsByLaunchCount(id, &error);
+        if (!ok) {
             status_.Error("排序失败：" + error);
             return;
         }
         RenderItems();
-        status_.Info("已按使用频率排序");
+        status_.Info(by_name ? "已按名称排序" : "已按使用频率排序");
         return;
     }
     case launcher::constants::command::kMainImportData: {

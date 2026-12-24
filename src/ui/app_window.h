@@ -154,7 +154,8 @@ private:
     const core::LaunchItem* FindSelectedItem() const;
     int HitTestListIndex(DuiLib::CListUI* list, const POINT& client_point) const;
     void ResetListDragState();
-    bool CommitListDragReorder();
+    void FinishListDrag(int target);
+    bool ConfirmReorder(const std::wstring& prompt) const;
     bool SelectListRowFromPoint(DuiLib::CListUI* list, const std::vector<std::string>& ids, const POINT& client_point, std::string* selected_id);
 
     static std::string BasenameNoExt(const std::string& path);
@@ -220,7 +221,7 @@ private:
     DragListKind drag_list_kind_ = DragListKind::None;
     bool list_drag_prepared_ = false;
     bool list_dragging_ = false;
-    bool list_drag_polling_ = false;
+    bool discard_drag_release_ = false;
     POINT list_drag_down_point_{0, 0};
     int list_drag_from_index_ = -1;
     int list_drag_hover_index_ = -1;
