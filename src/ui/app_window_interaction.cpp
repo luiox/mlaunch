@@ -3,6 +3,7 @@
 #include <Windows.h>
 #include <shellapi.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -19,6 +20,78 @@ namespace {
 constexpr int kListDragStartThreshold = 4;
 
 } // namespace
+
+// Called by TranslateAccelerator before its existing handlers. S_OK is returned
+// by the caller only when this method returns true.
+bool AppWindow::HandleLauncherKey(MSG* msg) {
+    if (msg == nullptr || (msg->message != WM_KEYDOWN && msg->message != WM_CHAR) || msg->hwnd == nullptr ||
+        (msg->hwnd != m_hWnd && !::IsChild(m_hWnd, msg->hwnd)) ||
+        ::GetActiveWindow() != m_hWnd || msg->hwnd != ::GetFocus()) {
+        return false;
+    }
+    const bool main_focus = msg->hwnd == m_hWnd;
+    const bool group_dialog_visible = group_dialog_ != nullptr && group_dialog_->IsVisible();
+    if (msg->message == WM_KEYDOWN && msg->wParam == VK_ESCAPE) {
+        if (group_dialog_visible) {
+            CloseGroupDialog();
+            return true;
+        }
+        if (group_rename_active_) {
+            CancelGroupRename();
+            return true;
+        }
+        if (search_mode_ && (main_focus || m_pm.GetFocus() == search_input_)) {
+            search_controller_.ToggleSearchMode();
+            ::SetFocus(m_hWnd);
+            return true;
+        }
+        if (main_focus && !search_mode_) {
+            HideOrMinimize();
+            return true;
+        }
+        return false;
+    }
+    if (!main_focus || group_dialog_visible || group_rename_active_) return false;
+
+    if (msg->message == WM_KEYDOWN && msg->wParam == VK_TAB && !search_mode_ &&
+        !(::GetKeyState(VK_MENU) & 0x8000) && !(::GetKeyState(VK_SHIFT) & 0x8000)) {
+        if (!group_ids_.empty()) {
+            const auto it = std::find(group_ids_.begin(), group_ids_.end(), active_group_id_);
+            const int count = static_cast<int>(group_ids_.size());
+            const int current = it == group_ids_.end() ? -1 : static_cast<int>(it - group_ids_.begin());
+            const bool previous = (::GetKeyState(VK_CONTROL) & 0x8000) != 0;
+            const int next = current < 0 ? (previous ? count - 1 : 0)
+                                         : (current + (previous ? count - 1 : 1)) % count;
+            SelectGroupByIndex(next);
+        }
+        return true;
+    }
+
+    if (search_input_ == nullptr ||
+        (::GetKeyState(VK_CONTROL) & 0x8000) || (::GetKeyState(VK_MENU) & 0x8000)) return false;
+
+    // Start IME composition on the real EDIT, before the IME processes the key.
+    // Ordinary printable input arrives as WM_CHAR, preserving the keyboard layout.
+    const bool ime_key = msg->message == WM_KEYDOWN && msg->wParam == VK_PROCESSKEY;
+    const bool printable = msg->message == WM_CHAR && msg->wParam >= 0x20 && msg->wParam != 0x7f;
+    if (!ime_key && !printable) return false;
+    if (!search_mode_) search_controller_.ToggleSearchMode();
+    // UpdateSearchUi posts a focus request; consume it before focusing now so it
+    // cannot later reset the selection during an active IME composition.
+    MSG pending{};
+    while (::PeekMessage(&pending, m_hWnd, launcher::constants::kFocusSearchMsg,
+                         launcher::constants::kFocusSearchMsg, PM_REMOVE)) {}
+    ::SendMessage(m_hWnd, launcher::constants::kFocusSearchMsg, 0, 0);
+    const HWND edit = ::GetFocus();
+    if (edit != nullptr && edit != m_hWnd && ::IsChild(m_hWnd, edit)) {
+        if (printable) {
+            ::SendMessageW(edit, WM_CHAR, msg->wParam, msg->lParam);
+            return true;
+        }
+        msg->hwnd = edit;
+    }
+    return false;
+}
 
 int AppWindow::HitTestListIndex(CListUI* list, const POINT& client_point) const {
     if (list == nullptr) {
@@ -171,14 +244,21 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         return pt;
     };
 
-    if (uMsg == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE && auto_hide_ && hotkey_registered_
+    if (uMsg == WM_SHOWWINDOW && wParam) first_show_pending_ = false;
+    if (HandleTrayMessage(uMsg, wParam, lParam)) {
+        bHandled = TRUE;
+        return 0;
+    }
+
+    if (uMsg == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE && auto_hide_
+        && (hotkey_registered_ || tray_.IsAvailable())
         && ::IsWindowVisible(m_hWnd) && !::IsIconic(m_hWnd)) {
         // 失焦自动隐藏：新激活窗口属于本线程（设置/编辑弹窗、确认框、
-        // 原生菜单、文件对话框）时不隐藏，否则交给热键唤回。
+        // 原生菜单、文件对话框）时不隐藏，否则交给热键或托盘唤回。
         const HWND activating = reinterpret_cast<HWND>(lParam);
         const DWORD activating_tid = activating != nullptr ? ::GetWindowThreadProcessId(activating, nullptr) : 0;
         if (activating_tid != ::GetCurrentThreadId()) {
-            ::ShowWindow(m_hWnd, SW_HIDE);
+            HideOrMinimize();
         }
     }
 
@@ -508,6 +588,28 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         return 0;
     }
 
+    if (uMsg == WM_LBUTTONDBLCLK && !search_mode_ && !group_rename_active_ &&
+        (group_dialog_ == nullptr || !group_dialog_->IsVisible()) && groups_list_ != nullptr) {
+        const POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+        RECT viewport = groups_list_->GetPos();
+        if (auto* bar = groups_list_->GetVerticalScrollBar(); bar && bar->IsVisible())
+            viewport.right -= bar->GetFixedWidth();
+        if (auto* bar = groups_list_->GetHorizontalScrollBar(); bar && bar->IsVisible())
+            viewport.bottom -= bar->GetFixedHeight();
+        if (::PtInRect(&viewport, point)) {
+            const int index = HitTestListIndex(groups_list_, point);
+            if (index >= 0 && index < static_cast<int>(group_ids_.size())) {
+                StartGroupRename(group_ids_[index]);
+            } else if (index < 0) {
+                OpenGroupDialog(false, std::string());
+            } else {
+                return 0;
+            }
+            bHandled = TRUE;
+            return 0;
+        }
+    }
+
     if (uMsg == WM_CONTEXTMENU) {
         POINT screen_point{};
         if (lParam == static_cast<LPARAM>(-1)) {
@@ -604,6 +706,8 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
 }
 
 LRESULT AppWindow::OnClose(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) {
+    auto_hide_ = false;
+    RemoveTray();
     m_pm.RemoveTranslateAccelerator(this);
     if (splitter_dragging_) {
         splitter_dragging_ = false;

@@ -946,8 +946,8 @@ void AppWindow::ToggleLayoutLock() {
 }
 
 void AppWindow::ToggleAutoHide() {
-    if (!auto_hide_ && !hotkey_registered_) {
-        status_.Warn("请先在设置中配置可用的全局热键，以便唤回窗口");
+    if (!auto_hide_ && !hotkey_registered_ && !tray_.IsAvailable()) {
+        status_.Warn("请先启用托盘图标或配置可用的全局热键，以便唤回窗口");
         return;
     }
     core::Settings next = backend_.CurrentSettings();
@@ -958,7 +958,7 @@ void AppWindow::ToggleAutoHide() {
         return;
     }
     auto_hide_ = next.auto_hide;
-    status_.Info(auto_hide_ ? "自动隐藏已开启（失焦隐藏，热键唤回）" : "自动隐藏已关闭");
+    status_.Info(auto_hide_ ? "自动隐藏已开启（失焦隐藏，热键或托盘唤回）" : "自动隐藏已关闭");
 }
 
 void AppWindow::ConvertItemPathsMenu(bool to_relative) {

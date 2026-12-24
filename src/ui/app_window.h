@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "launcher_core.h"
+#include "launcher_tray.h"
 #include "dialog_manager.h"
 #include "icon_manager.h"
 #include "list_controller.h"
@@ -33,7 +34,7 @@ public:
     DuiLib::CDuiString GetSkinFolder() { return _T(""); }
     bool HasRestoredWindowPlacement() const { return has_restored_window_; }
     bool ShouldStartMaximized() const { return start_maximized_; }
-    /** @brief 启动隐藏模式（settings.start_hidden）：不显示主窗，热键唤出。 */
+    /** @brief 启动隐藏模式：有可用热键或托盘时不显示主窗。 */
     bool ShouldStartHidden() const;
     /** @brief Resize window to settings default size (used when no saved layout). */
     void ApplyDefaultWindowSize(bool center = true);
@@ -59,6 +60,7 @@ public:
     // 键盘/鼠标消息）。约定（fork UIManager：聚合器 lResult == S_OK 即吞掉）：
     // 返回 S_OK 吞掉该消息、S_FALSE 放行。用于在宿主层响应"EDIT 内按 ESC"这类业务交互。
     LRESULT TranslateAccelerator(MSG* pMsg) override;
+    bool HandleLauncherKey(MSG* msg);
 
 protected:
     DuiLib::CControlUI* CreateControl(LPCTSTR pstrClass) override { return nullptr; }
@@ -128,7 +130,7 @@ private:
     void ToggleLayoutLock();
     /** @brief 切换失焦自动隐藏（热键唤回），立即生效并持久化。 */
     void ToggleAutoHide();
-    /** @brief 全量条目路径在绝对与 %pr%/%cr% 占位符间转换（便携模式）。 */
+    /** @brief 全量条目路径在绝对与 %rp%/%cr% 占位符间转换（便携模式）。 */
     void ConvertItemPathsMenu(bool to_relative);
     std::filesystem::path GetExeDir() const;
 
@@ -140,6 +142,11 @@ private:
     static bool ParseHotkeyString(const std::string& text, UINT* modifiers, UINT* virtual_key);
     /** @brief Toggle main window show/hide (global hotkey action). */
     void ToggleMainWindowVisibility();
+    void SyncTray();
+    void RemoveTray();
+    bool HandleTrayMessage(UINT message, WPARAM wparam, LPARAM lparam);
+    void ShowMainWindow();
+    void HideOrMinimize();
 
     std::wstring PickJsonFilePath() const;
     std::wstring PickSaveJsonFilePath() const;
@@ -227,4 +234,7 @@ private:
     bool ui_state_dirty_ = false;
     bool ui_state_timer_active_ = false;
     bool hotkey_registered_ = false;
+    LauncherTray tray_;
+    bool creating_window_ = true;
+    bool first_show_pending_ = true;
 };

@@ -63,6 +63,8 @@ private:
     appui::CheckBoxUI* dblclick_check_ = nullptr;
     appui::CheckBoxUI* lock_check_ = nullptr;
     appui::CheckBoxUI* autohide_check_ = nullptr;
+    appui::CheckBoxUI* tray_check_ = nullptr;
+    appui::CheckBoxUI* follow_cursor_check_ = nullptr;
     DuiLib::CEditUI* width_input_ = nullptr;
     DuiLib::CEditUI* height_input_ = nullptr;
     DuiLib::CEditUI* panel_input_ = nullptr;

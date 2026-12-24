@@ -241,7 +241,9 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     dblclick_check_ = make_check_row(page_behavior, _T("settings_dblclick_check"), _T("双击启动（关闭后单击启动）"), draft_.double_click_launch);
     closemin_check_ = make_check_row(page_behavior, _T("settings_closemin_check"), _T("点关闭时最小化，从菜单退出"), draft_.close_minimize);
     lock_check_ = make_check_row(page_behavior, _T("settings_lock_check"), _T("锁定布局和列表顺序"), draft_.locked);
-    autohide_check_ = make_check_row(page_behavior, _T("settings_autohide_check"), _T("失焦自动隐藏（热键唤回）"), draft_.auto_hide);
+    autohide_check_ = make_check_row(page_behavior, _T("settings_autohide_check"), _T("失焦自动隐藏（热键或托盘唤回）"), draft_.auto_hide);
+
+    tray_check_ = make_check_row(page_behavior, _T("settings_tray_check"), _T("显示系统托盘图标"), draft_.tray_icon);
 
     // —— 启动页 ——
     auto* page_startup = new CVerticalLayoutUI();
@@ -249,7 +251,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     page_startup->SetVisible(false);
     content->Add(page_startup);
     autorun_check_ = make_check_row(page_startup, _T("settings_autorun_check"), _T("开机自动启动"), draft_.autorun);
-    starthidden_check_ = make_check_row(page_startup, _T("settings_starthidden_check"), _T("启动时隐藏主窗（热键唤出）"), draft_.start_hidden);
+    starthidden_check_ = make_check_row(page_startup, _T("settings_starthidden_check"), _T("启动时隐藏主窗（热键或托盘唤出）"), draft_.start_hidden);
     {
         auto* hotkey_row = new CHorizontalLayoutUI();
         hotkey_row->SetFixedHeight(26);
@@ -267,6 +269,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     page_window->EnableScrollBar(true, false);
     page_window->SetVisible(false);
     content->Add(page_window);
+    follow_cursor_check_ = make_check_row(page_window, _T("settings_follow_cursor_check"), _T("唤出时跟随鼠标所在屏幕"), draft_.follow_cursor);
     {
         auto* row = new CHorizontalLayoutUI();
         row->SetFixedHeight(26);
@@ -408,6 +411,8 @@ void SettingsWindow::Confirm() {
     next.double_click_launch = dblclick_check_->IsChecked();
     next.locked = lock_check_->IsChecked();
     next.auto_hide = autohide_check_->IsChecked();
+    next.tray_icon = tray_check_->IsChecked();
+    next.follow_cursor = follow_cursor_check_->IsChecked();
 
     const int width = ParseIntText(width_input_->GetText(), &ok);
     if (!ok || width < 320 || width > 3840) {

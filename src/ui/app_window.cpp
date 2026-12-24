@@ -293,6 +293,7 @@ LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
     LoadBackendData();
     RestoreUiState();
     RegisterConfiguredHotkey();
+    SyncTray();
     // 锁定/自动隐藏等行为开关随设置生效。
     layout_locked_ = backend_.CurrentSettings().locked;
     auto_hide_ = backend_.CurrentSettings().auto_hide;
@@ -300,6 +301,7 @@ LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
     ApplyAutorunRegistry(backend_.CurrentSettings().autorun);
 
     __InitWindow();
+    creating_window_ = false;
 
     bHandled = TRUE;
     return 0;
@@ -353,6 +355,7 @@ LRESULT AppWindow::OnSize(UINT, WPARAM type, LPARAM, BOOL& handled) {
 }
 
 LRESULT AppWindow::TranslateAccelerator(MSG* pMsg) {
+    if (HandleLauncherKey(pMsg)) return S_OK;
     // 原生 EDIT 子窗口内的键盘消息只到 EDIT（Win32 机制），在 fork 消息循环
     // 派发前拦截；键位→业务动作属宿主职责，不下沉进 DuiLib。
     // 返回约定见头文件：S_OK 吞掉、S_FALSE 放行。
@@ -673,6 +676,7 @@ void AppWindow::CloseItemDialog() {
 
 void AppWindow::ApplySettings(const core::Settings& previous) {
     RegisterConfiguredHotkey();
+    SyncTray();
     ApplyAutorunRegistry(backend_.CurrentSettings().autorun);
 
     layout_locked_ = backend_.CurrentSettings().locked;
@@ -748,7 +752,7 @@ LRESULT AppWindow::OnNcHitTest(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bH
 }
 
 bool AppWindow::ShouldStartHidden() const {
-    return backend_.CurrentSettings().start_hidden && hotkey_registered_;
+    return backend_.CurrentSettings().start_hidden && (hotkey_registered_ || tray_.IsAvailable());
 }
 
 void AppWindow::ApplyDefaultWindowSize(bool center) {

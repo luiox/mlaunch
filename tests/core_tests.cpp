@@ -946,6 +946,8 @@ TEST(BackendTest, NewBehaviorSettingsPersistAndClamp) {
     next.start_hidden = true;
     next.close_minimize = true;
     next.double_click_launch = true;
+    next.tray_icon = false;
+    next.follow_cursor = true;
     next.backup_rolling_count = 99;  // 钳到 20
     next.backup_daily_days = 1;      // 钳到 3
     ASSERT_TRUE(b.UpdateSettings(next, &error)) << error;
@@ -960,6 +962,8 @@ TEST(BackendTest, NewBehaviorSettingsPersistAndClamp) {
     ASSERT_TRUE(b2.Load(&error)) << error;
     EXPECT_TRUE(b2.CurrentSettings().start_hidden);
     EXPECT_TRUE(b2.CurrentSettings().double_click_launch);
+    EXPECT_FALSE(b2.CurrentSettings().tray_icon);
+    EXPECT_TRUE(b2.CurrentSettings().follow_cursor);
     EXPECT_EQ(b2.CurrentSettings().backup_rolling_count, 20);
     EXPECT_EQ(b2.CurrentSettings().backup_daily_days, 3);
 }

@@ -236,17 +236,82 @@ void AppWindow::RegisterConfiguredHotkey() {
     hotkey_registered_ = true;
 }
 
-void AppWindow::ToggleMainWindowVisibility() {
-    // 最小化的窗口 IsWindowVisible 仍为真，需先按 iconic 分流，否则热键无法还原。
-    if (::IsIconic(m_hWnd)) {
-        ::ShowWindow(m_hWnd, SW_RESTORE);
-        ::SetForegroundWindow(m_hWnd);
-        return;
+void AppWindow::SyncTray() {
+    tray_.Sync(m_hWnd, backend_.CurrentSettings().tray_icon);
+    if (!creating_window_ && !tray_.IsAvailable() && !hotkey_registered_ && !::IsWindowVisible(m_hWnd)) {
+        ShowMainWindow();
     }
-    if (::IsWindowVisible(m_hWnd)) {
+}
+
+void AppWindow::RemoveTray() {
+    tray_.Remove();
+}
+
+bool AppWindow::HandleTrayMessage(UINT message, WPARAM wparam, LPARAM lparam) {
+    LauncherTray::Action action = LauncherTray::Action::None;
+    if (!tray_.HandleMessage(message, wparam, lparam, &action)) return false;
+    if (action == LauncherTray::Action::Show) {
+        ShowMainWindow();
+    } else if (action == LauncherTray::Action::Settings) {
+        ShowMainWindow();
+        OpenSettingsDialog();
+    } else if (action == LauncherTray::Action::Exit) {
+        ::PostMessageW(m_hWnd, WM_CLOSE, 0, 0);
+    }
+    // Explorer can restart while the window is hidden and adding the icon can fail.
+    if (!creating_window_ && !tray_.IsAvailable() && !hotkey_registered_ && !::IsWindowVisible(m_hWnd)) {
+        ShowMainWindow();
+    }
+    return true;
+}
+
+void AppWindow::HideOrMinimize() {
+    if (tray_.IsAvailable() || hotkey_registered_) {
         ::ShowWindow(m_hWnd, SW_HIDE);
-        return;
+    } else {
+        ::ShowWindow(m_hWnd, SW_MINIMIZE);
     }
-    ::ShowWindow(m_hWnd, SW_SHOW);
+}
+
+void AppWindow::ShowMainWindow() {
+    const bool initial_maximized = first_show_pending_ && start_maximized_;
+    if (backend_.CurrentSettings().follow_cursor) {
+        POINT cursor{};
+        RECT rect{};
+        if (::GetCursorPos(&cursor) && ::GetWindowRect(m_hWnd, &rect)) {
+            const auto target = ::MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
+            const auto source = ::MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST);
+            const bool maximized = initial_maximized || ::IsZoomed(m_hWnd) ||
+                (::IsIconic(m_hWnd) && [] (HWND hwnd) {
+                    WINDOWPLACEMENT p{sizeof(p)};
+                    return ::GetWindowPlacement(hwnd, &p) && (p.flags & WPF_RESTORETOMAXIMIZED);
+                }(m_hWnd));
+            if (::IsIconic(m_hWnd) || ::IsZoomed(m_hWnd)) {
+                ::ShowWindow(m_hWnd, SW_RESTORE);
+                ::GetWindowRect(m_hWnd, &rect);
+            }
+            const auto work = appui::MonitorInfo(target).rcWork;
+            const int source_dpi = appui::QueryMonitorDpi(source);
+            const int target_dpi = appui::QueryMonitorDpi(target);
+            const int width = ::MulDiv(rect.right - rect.left, target_dpi, source_dpi);
+            const int height = ::MulDiv(rect.bottom - rect.top, target_dpi, source_dpi);
+            const auto fit = appui::FitWindow(work, cursor.x - width / 2, cursor.y - height / 2,
+                                               width, height);
+            ::SetWindowPos(m_hWnd, nullptr, fit.left, fit.top, fit.right - fit.left,
+                           fit.bottom - fit.top, SWP_NOZORDER | SWP_NOACTIVATE);
+            if (maximized) ::ShowWindow(m_hWnd, SW_MAXIMIZE);
+        }
+    }
+    if (initial_maximized) ::ShowWindow(m_hWnd, SW_SHOWMAXIMIZED);
+    else if (::IsIconic(m_hWnd)) ::ShowWindow(m_hWnd, SW_RESTORE);
+    else ::ShowWindow(m_hWnd, SW_SHOW);
     ::SetForegroundWindow(m_hWnd);
+}
+
+void AppWindow::ToggleMainWindowVisibility() {
+    if (::IsIconic(m_hWnd) || !::IsWindowVisible(m_hWnd)) {
+        ShowMainWindow();
+    } else {
+        HideOrMinimize();
+    }
 }
