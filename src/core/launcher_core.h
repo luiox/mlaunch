@@ -54,6 +54,14 @@ struct PathPreview {
     std::vector<PathChange> changes;
 };
 
+struct ImportPlan {
+    LauncherData incoming;
+    LauncherData merged;
+    std::string original;
+    bool legacy = false;
+    std::size_t added = 0, matched = 0, total = 0;
+};
+
 /** @brief Runtime settings loaded from nassistant.settings.json. */
 struct Settings {
     std::string hotkey = "Alt+1";
@@ -166,10 +174,12 @@ public:
 
     /** @brief Undo the most recent soft delete; returns the item to its original group and index. */
     bool UndoLastDelete(std::string* error = nullptr);
+    std::optional<ImportPlan> PreviewImport(const std::filesystem::path& path, std::string* error = nullptr);
+    bool ApplyImport(const ImportPlan& plan, bool replace, std::string* error = nullptr);
     /**
      * @brief Idempotent import from legacy Poner Data.json.
      *
-     * Merge key is (group name, target path): existing items get Count/name
+     * Merge key is (group name, target path, arguments, working directory): existing items get Count/name
      * refreshed, new items are appended, missing groups are created. Safe to
      * re-run while Poner is still in daily use.
      * @return Number of items merged (updated + appended).
@@ -225,6 +235,7 @@ private:
     LauncherData DefaultLauncherData() const;
     Settings ParsePonerCfg(const std::filesystem::path& cfg_path) const;
     std::string SerializeCurrentData() const;
+    std::optional<ImportPlan> BuildImportPlan(const std::filesystem::path& path, std::string* error);
     bool EnsureLoaded(std::string* error) const;
     Group* FindGroup(const std::string& group_id);
     const Group* FindGroup(const std::string& group_id) const;

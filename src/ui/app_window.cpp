@@ -1,4 +1,5 @@
 #include "app_window.h"
+#include "portable_path.h"
 #include "dpi_helper.h"
 
 #include <Windows.h>
@@ -35,14 +36,8 @@ AppWindow::AppWindow(std::filesystem::path legacy_root)
       list_controller_(*this),
       search_controller_(*this),
       dialog_manager_(*this) {
-    backend_.SetAppDir(GetExeDir());
+    backend_.SetAppDir(core::portable_path::ExecutableDirectory());
     m_vctStaticName.push_back(_T("apptitlebar"));
-}
-
-std::filesystem::path AppWindow::GetExeDir() const {
-    wchar_t buffer[MAX_PATH]{};
-    ::GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-    return std::filesystem::path(buffer).parent_path();
 }
 
 std::string AppWindow::BasenameNoExt(const std::string& path) {
@@ -94,20 +89,7 @@ bool AppWindow::LoadBackendData() {
         return true;
     }
 
-    // P0-M: 首次启动/迁移期检测旧版 Poner 数据，提供一键导入（幂等可反复执行）。
-    const auto legacy_data_path = backend_.LegacyRoot() / "Data.json";
-    launcher::log::Info("legacy import check: " + legacy_data_path.string());
-    std::error_code legacy_ec;
-    if (std::filesystem::exists(legacy_data_path, legacy_ec)) {
-        const int confirmed = MessageBoxW(m_hWnd,
-            L"检测到程序目录下存在旧版 Poner Data.json。\n"
-            L"是否立即导入？（按 分组+目标路径 幂等合并，可安全重复执行）",
-            L"导入 Poner 数据",
-            MB_ICONQUESTION | MB_YESNO);
-        if (confirmed == IDYES) {
-            ImportPonerFile(legacy_data_path);
-        }
-    }
+    // Load() 已在首次启动时迁移 Data.json，之后仅在用户选择“导入数据”时合并。
     return true;
 }
 

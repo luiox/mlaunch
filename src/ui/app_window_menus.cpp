@@ -440,7 +440,7 @@ std::wstring AppWindow::PickJsonFilePath() const {
     ofn.lpstrFilter = L"JSON 数据 (*.json)\0*.json\0所有文件 (*.*)\0*.*\0";
     ofn.lpstrFile = file_path;
     ofn.nMaxFile = MAX_PATH;
-    ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_EXPLORER;
+    ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR;
     if (!GetOpenFileNameW(&ofn)) {
         return {};
     }
@@ -456,7 +456,7 @@ std::wstring AppWindow::PickSaveJsonFilePath() const {
     ofn.lpstrDefExt = L"json";
     ofn.lpstrFile = file_path;
     ofn.nMaxFile = MAX_PATH;
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_EXPLORER;
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR;
     if (!GetSaveFileNameW(&ofn)) {
         return {};
     }
@@ -465,23 +465,35 @@ std::wstring AppWindow::PickSaveJsonFilePath() const {
 
 bool AppWindow::ImportPonerFile(const std::filesystem::path& path) {
     std::string error;
-    const auto merged = backend_.ImportPonerData(path, &error);
-    if (merged == 0 && !error.empty()) {
+    const auto plan = backend_.PreviewImport(path, &error);
+    if (!plan) {
         status_.Error("导入失败：" + error);
         return false;
     }
-
+    PreviewDialog view{plan->legacy ? L"导入 Poner 数据" : L"导入 mlaunch v2 数据",
+        L"共 " + std::to_wstring(plan->total) + L" 个条目。合并将新增 " + std::to_wstring(plan->added) +
+        L" 个，匹配 " + std::to_wstring(plan->matched) + L" 个。\r\n" +
+        (plan->legacy ? L"匹配项更新名称和启动次数。覆盖将替换全部分组。" : L"合并保留本机匹配项。覆盖将替换全部分组。"),
+        path.wstring() + L"\r\n\r\n", L"合并", L"覆盖恢复…"};
+    for (const auto& group : plan->incoming.groups) {
+        view.details += launcher::util::Utf8ToWide(group.name) + L"  ·  " + std::to_wstring(group.items.size()) + L" 个条目\r\n";
+    }
+    view.details += L"\r\n操作前将备份当前数据到 backups\\before-import.json。";
+    const auto choice = view.Show(m_hWnd);
+    if (choice != IDOK && choice != IDC_SECONDARY) return false;
+    const bool replace = choice == IDC_SECONDARY;
+    if (replace && ::MessageBoxW(m_hWnd, L"仅保留导入文件中的分组和条目，替换当前所有分组（包括回收站）。确定覆盖吗？",
+            L"确认覆盖恢复", MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES) return false;
+    if (!backend_.ApplyImport(*plan, replace, &error)) {
+        status_.Error("导入失败：" + error);
+        return false;
+    }
+    if (IsSearchMode()) search_controller_.ToggleSearchMode();
     RenderGroups();
-    if (!group_ids_.empty()) {
-        SelectGroupByIndex(0);
-    }
-    RenderItems();
-
-    if (merged == 0) {
-        status_.Info("没有需要导入的新内容");
-    } else {
-        status_.Info("已导入 " + std::to_string(merged) + " 条（来源 " + path.filename().string() + "）");
-    }
+    if (!group_ids_.empty()) SelectGroupByIndex(0);
+    else RenderItems();
+    status_.Info(replace ? "已恢复 " + std::to_string(plan->total) + " 个条目" :
+        "合并完成：新增 " + std::to_string(plan->added) + " 个，匹配 " + std::to_string(plan->matched) + " 个");
     return true;
 }
 

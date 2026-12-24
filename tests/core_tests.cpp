@@ -1290,3 +1290,23 @@ TEST(BackendTest, BulkConversionFailsWithoutWritableBackupDirectory) {
     ASSERT_EQ(group->items.size(), 1u);
     EXPECT_EQ(group->items[0].target_path, "D:\\Apps\\mlaunch\\tool.exe");
 }
+
+TEST(BackendTest, RelativePreviewCannotApplyAfterEditsAndRollsBackFailedWrites) {
+    const auto base = MakeTempDir("preview_rollback");
+    core::LauncherBackend b(base, base / "legacy", nullptr, nullptr);
+    std::string error;
+    ASSERT_TRUE(b.Load(&error)) << error;
+    b.SetAppDir("D:\\");
+    auto id = b.Data().groups[0].id;
+    ASSERT_TRUE(b.UpsertItem(id, MakeItemInput("First", "D:/First.exe"), &error));
+    auto preview = b.PreviewItemPaths(true, &error);
+    ASSERT_TRUE(preview);
+    ASSERT_FALSE(preview->changes.empty());
+    EXPECT_EQ(preview->changes[0].after, "%rp%\\First.exe");
+    ASSERT_TRUE(b.UpsertItem(id, MakeItemInput("Second", "D:\\other.exe"), &error));
+    EXPECT_EQ(b.ConvertItemPaths(true, &error, &*preview), -1);
+    ASSERT_TRUE(std::filesystem::create_directory(base / "launcher.v2.json.tmp"));
+    EXPECT_EQ(b.ConvertItemPaths(true, &error), -1);
+    EXPECT_EQ(b.Data().groups[0].items[0].target_path, "D:/First.exe");
+    EXPECT_EQ(b.Data().groups[0].items[1].target_path, "D:\\other.exe");
+}

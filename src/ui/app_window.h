@@ -132,7 +132,6 @@ private:
     void ToggleAutoHide();
     /** @brief 全量条目路径在绝对与 %rp%/%cr% 占位符间转换（便携模式）。 */
     void ConvertItemPathsMenu(bool to_relative);
-    std::filesystem::path GetExeDir() const;
 
     /** @brief Re-apply persisted settings: global hotkey, live group panel width. */
     void ApplySettings(const core::Settings& previous);

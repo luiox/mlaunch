@@ -178,16 +178,17 @@ inline bool BackupCorruptedJson(const std::filesystem::path& path) {
 
     const auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
-    const auto backup_path = path.string() + ".bad." + std::to_string(timestamp) + ".bak";
+    auto backup_path = path;
+    backup_path += L".bad." + std::to_wstring(timestamp) + L".bak";
 
     std::error_code ec;
     std::filesystem::copy_file(path, backup_path, std::filesystem::copy_options::overwrite_existing, ec);
     if (ec) {
-        launcher::log::Warn("backup failed for corrupted json: " + path.string() + " error=" + ec.message());
+        launcher::log::Warn("backup failed for corrupted json: " + path.u8string() + " error=" + ec.message());
         return false;
     }
 
-    launcher::log::Warn("backup corrupted json: " + path.string() + " -> " + backup_path);
+    launcher::log::Warn("backup corrupted json: " + path.u8string() + " -> " + backup_path.u8string());
     return true;
 }
 
