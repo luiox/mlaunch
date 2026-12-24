@@ -28,7 +28,7 @@
 
 ## 构建
 
-在较新的 Windows 上使用 MSVC（本地验证为 VS 2022，含 ATL、Windows SDK）和 xmake。以下以 PowerShell 为例。DuiLib 是独立仓库，不是 mlaunch 的子模块。默认构建和 CI 通过 luiox-repo 的包定义拉取 `xmake.lua` 锁定的 DuiLib 提交 `f3c8128`，包含 Win32 DPI、滚动布局、细滑块拖动和原生输入框修复。
+在较新的 Windows 上使用 MSVC（本地验证为 VS 2022，含 ATL、Windows SDK）和 xmake。以下以 PowerShell 为例。DuiLib 是独立仓库，不是 mlaunch 的子模块。默认构建和 CI 通过 luiox-repo 的包定义拉取 `xmake.lua` 锁定的 DuiLib 提交 `42160a6`，包含 Win32 DPI、滚动布局、细滑块拖动和原生输入框修复。
 
 ```powershell
 git submodule update --init --recursive
