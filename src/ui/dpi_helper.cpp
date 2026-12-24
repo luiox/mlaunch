@@ -1,57 +1,98 @@
 #include "dpi_helper.h"
+#include "window_layout.h"
 
 namespace appui {
-
 namespace {
-
-UINT QueryWindowDpi(HWND hwnd) {
-    if (hwnd == nullptr) {
-        return 96;
-    }
-    const UINT dpi = ::GetDpiForWindow(hwnd);
-    return (dpi > 0) ? dpi : 96;
+HMODULE Shcore() {
+    // 旧版系统没有 shcore，不从当前目录或 PATH 搜索同名 DLL。
+    static HMODULE module = []() -> HMODULE {
+        wchar_t path[MAX_PATH]{};
+        const UINT len = ::GetSystemDirectoryW(path, MAX_PATH);
+        if (!len || len >= MAX_PATH || wcscat_s(path, L"\\shcore.dll")) return nullptr;
+        return ::LoadLibraryW(path);
+    }();
+    return module;
 }
-
 } // namespace
 
-void AlignPaintManagerDpi(DuiLib::CPaintManagerUI& pm, HWND hwnd) {
-    const UINT dpi = QueryWindowDpi(hwnd);
-    if (pm.GetDPIObj()->GetDPI() == static_cast<int>(dpi)) {
-        return;
+void EnableDpiAwareness() {
+    const HMODULE user = ::GetModuleHandleW(L"user32.dll");
+    using SetContext = BOOL(WINAPI*)(DPI_AWARENESS_CONTEXT);
+    const auto set_context = reinterpret_cast<SetContext>(::GetProcAddress(user, "SetProcessDpiAwarenessContext"));
+    if (set_context && set_context(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) return;
+    if (auto module = Shcore()) {
+        using SetAwareness = HRESULT(WINAPI*)(int);
+        const auto set = reinterpret_cast<SetAwareness>(::GetProcAddress(module, "SetProcessDpiAwareness"));
+        if (set && SUCCEEDED(set(2))) return;
     }
+    using SetAware = BOOL(WINAPI*)();
+    if (auto set = reinterpret_cast<SetAware>(::GetProcAddress(user, "SetProcessDPIAware"))) set();
+}
+
+UINT QueryMonitorDpi(HMONITOR monitor) {
+    using GetDpi = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
+    static const auto get = Shcore() ? reinterpret_cast<GetDpi>(::GetProcAddress(Shcore(), "GetDpiForMonitor")) : nullptr;
+    UINT x = 0, y = 0;
+    if (get && monitor && SUCCEEDED(get(monitor, 0, &x, &y)) && x) return x;
+    HDC dc = ::GetDC(nullptr);
+    if (!dc) return 96;
+    const int dpi = ::GetDeviceCaps(dc, LOGPIXELSX);
+    ::ReleaseDC(nullptr, dc);
+    return dpi > 0 ? dpi : 96;
+}
+
+UINT QueryWindowDpi(HWND hwnd) {
+    using GetDpi = UINT(WINAPI*)(HWND);
+    static const auto get = reinterpret_cast<GetDpi>(::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
+    const UINT dpi = get && hwnd ? get(hwnd) : 0;
+    return dpi ? dpi : QueryMonitorDpi(::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+}
+
+MONITORINFO MonitorInfo(HMONITOR monitor) {
+    MONITORINFO info{sizeof(info)};
+    if (!monitor || !::GetMonitorInfoW(monitor, &info)) {
+        info.rcMonitor = {0, 0, ::GetSystemMetrics(SM_CXSCREEN), ::GetSystemMetrics(SM_CYSCREEN)};
+        info.rcWork = info.rcMonitor;
+        ::SystemParametersInfoW(SPI_GETWORKAREA, 0, &info.rcWork, 0);
+    }
+    return info;
+}
+
+void SetPaintManagerDpi(DuiLib::CPaintManagerUI& pm, UINT dpi) {
+    if (!dpi || pm.GetDPIObj()->GetDPI() == dpi) return;
     pm.GetDPIObj()->SetScale(dpi);
-    // WM_CREATE 阶段字体/图像资产尚未初始化（root 为空），此时只需设好缩放，
-    // 之后创建的控件自然按新缩放取值；已有资产时才需要重建刷新。
-    if (pm.GetRoot() != nullptr) {
+    if (pm.GetRoot()) {
         pm.ResetDPIAssets();
         pm.GetRoot()->NeedUpdate();
+        pm.Invalidate();
     }
 }
 
-void ScaleDialogToWindowDpi(DuiLib::CPaintManagerUI& pm, HWND hwnd, HWND owner) {
-    const UINT dpi = QueryWindowDpi(hwnd);
-    if (pm.GetDPIObj()->GetDPI() == static_cast<int>(dpi)) {
-        return;
-    }
-    // SetDPI 按新旧 scale 比例放大窗口（对话框按逻辑尺寸创建，正好需要这一步），
-    // 并重建字体/图像缓存；随后相对 owner 重新居中，避免向右下偏移。
-    pm.SetDPI(dpi);
-    if (owner == nullptr) {
-        return;
-    }
-    RECT owner_rect{};
-    RECT self_rect{};
-    if (!::GetWindowRect(owner, &owner_rect) || !::GetWindowRect(hwnd, &self_rect)) {
-        return;
-    }
-    const int self_cx = self_rect.right - self_rect.left;
-    const int self_cy = self_rect.bottom - self_rect.top;
-    const int owner_cx = owner_rect.right - owner_rect.left;
-    const int owner_cy = owner_rect.bottom - owner_rect.top;
-    ::SetWindowPos(hwnd, nullptr,
-                   owner_rect.left + (owner_cx > self_cx ? (owner_cx - self_cx) / 2 : 0),
-                   owner_rect.top + (owner_cy > self_cy ? (owner_cy - self_cy) / 2 : 0),
-                   0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+void PlaceDialog(HWND hwnd, HWND owner, UINT dpi, int width, int height, const RECT* suggested) {
+    const HMONITOR monitor = suggested ? ::MonitorFromRect(suggested, MONITOR_DEFAULTTONEAREST)
+        : ::MonitorFromWindow(owner ? owner : hwnd, MONITOR_DEFAULTTONEAREST);
+    const RECT work = MonitorInfo(monitor).rcWork;
+    RECT anchor{};
+    if (!owner || !::GetWindowRect(owner, &anchor)) anchor = work;
+    width = ::MulDiv(width, dpi, 96);
+    height = ::MulDiv(height, dpi, 96);
+    const int x = suggested ? suggested->left : anchor.left + (anchor.right - anchor.left - width) / 2;
+    const int y = suggested ? suggested->top : anchor.top + (anchor.bottom - anchor.top - height) / 2;
+    const auto r = FitWindow(work, x, y, width, height);
+    ::SetWindowPos(hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+void RevealControl(DuiLib::CContainerUI* container, DuiLib::CControlUI* control) {
+    if (!container || !control) return;
+    RECT viewport = container->GetPos();
+    if (auto* bar = container->GetVerticalScrollBar(); bar && bar->IsVisible()) viewport.right -= bar->GetFixedWidth();
+    if (auto* bar = container->GetHorizontalScrollBar(); bar && bar->IsVisible()) viewport.bottom -= bar->GetFixedHeight();
+    const RECT item = control->GetPos();
+    auto scroll = container->GetScrollPos();
+    if (item.top < viewport.top) scroll.cy += item.top - viewport.top;
+    else if (item.bottom > viewport.bottom) scroll.cy += item.bottom - viewport.bottom;
+    if (item.left < viewport.left) scroll.cx += item.left - viewport.left;
+    else if (item.right > viewport.right) scroll.cx += item.right - viewport.right;
+    container->SetScrollPos(scroll);
+}
 } // namespace appui

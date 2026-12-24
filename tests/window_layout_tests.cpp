@@ -1,0 +1,34 @@
+#include <gtest/gtest.h>
+#include "../src/ui/window_layout.h"
+
+TEST(WindowLayout, NegativeMonitorAndTaskbar) {
+    const RECT work{-1920, -300, -40, 740};
+    auto r = appui::FitWindow(work, -2000, 650, 810, 620);
+    EXPECT_EQ(-1920, r.left);
+    EXPECT_EQ(740, r.bottom);
+    EXPECT_EQ(810, r.right - r.left);
+    EXPECT_EQ(620, r.bottom - r.top);
+}
+
+TEST(WindowLayout, SmallWorkAreaAndDpi) {
+    const RECT work{32, 24, 800, 480};
+    for (int dpi : {96, 120, 144, 168, 192, 240, 288}) {
+        const auto r = appui::FitWindow(work, 0, 0, 580 * dpi / 96, 400 * dpi / 96, true);
+        EXPECT_GE(r.left, work.left);
+        EXPECT_LE(r.right, work.right);
+        EXPECT_GE(r.top, work.top);
+        EXPECT_LE(r.bottom, work.bottom);
+        EXPECT_NEAR(r.left - work.left, work.right - r.right, 1);
+        EXPECT_NEAR(r.top - work.top, work.bottom - r.bottom, 1);
+    }
+}
+
+TEST(WindowLayout, SplitterKeepsItemsVisible) {
+    EXPECT_EQ(97, appui::PanelWidth(600, 320));
+    EXPECT_EQ(220, appui::PanelWidth(220, 800));
+    EXPECT_EQ(80, appui::PanelWidth(-1, 280));
+    EXPECT_EQ(600, appui::PanelWidth(1000, 1920));
+    for (int width = 320; width < 1200; ++width) {
+        EXPECT_GE(width - 3 - appui::PanelWidth(600, width), 220);
+    }
+}

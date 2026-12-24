@@ -28,14 +28,15 @@ struct UiStateSnapshot {
     int width = 0;
     int height = 0;
     int maximized = 0;
+    int monitor_x = 0, monitor_y = 0;  // 物理坐标，用于查找原显示器
+    int offset_x = 0, offset_y = 0;    // 相对工作区原点的 96 DPI 逻辑位置
 };
 
 inline std::filesystem::path GetAppBaseDir() {
-    PWSTR local_app_data = nullptr;
+    wchar_t local_app_data[MAX_PATH]{};
     std::filesystem::path out = std::filesystem::current_path() / "data";
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local_app_data)) && local_app_data != nullptr) {
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, local_app_data))) {
         out = std::filesystem::path(local_app_data) / "nassistant";
-        CoTaskMemFree(local_app_data);
     }
     std::error_code ec;
     std::filesystem::create_directories(out, ec);
@@ -118,6 +119,11 @@ inline bool WriteUiStateAtomically(const std::filesystem::path& ini_path, const 
     ok = ok && WriteIniInt(ini_path, L"window", L"width", snapshot.width);
     ok = ok && WriteIniInt(ini_path, L"window", L"height", snapshot.height);
     ok = ok && WriteIniInt(ini_path, L"window", L"maximized", snapshot.maximized);
+
+    ok = ok && WriteIniInt(ini_path, L"window", L"monitor_x", snapshot.monitor_x);
+    ok = ok && WriteIniInt(ini_path, L"window", L"monitor_y", snapshot.monitor_y);
+    ok = ok && WriteIniInt(ini_path, L"window", L"offset_x", snapshot.offset_x);
+    ok = ok && WriteIniInt(ini_path, L"window", L"offset_y", snapshot.offset_y);
 
     if (!ok) {
         launcher::log::Error("ui_state ini write failed err=" + std::to_string(::GetLastError()));

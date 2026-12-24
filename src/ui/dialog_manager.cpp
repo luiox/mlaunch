@@ -180,13 +180,17 @@ void DialogManager::OnSettingsDone(bool confirmed, const core::Settings& setting
     }
 
     std::string error;
+    const auto previous = owner_.backend_.CurrentSettings();
     if (!owner_.backend_.UpdateSettings(settings, &error)) {
         owner_.status_.Error("保存设置失败：" + error);
         return;
     }
 
-    owner_.ApplySettings();
-    owner_.status_.Info("设置已保存");
+    owner_.ApplySettings(previous);
+    if ((settings.auto_hide || settings.start_hidden) && !owner_.hotkey_registered_)
+        owner_.status_.Warn("设置已保存，但热键不可用，已暂停隐藏窗口");
+    else if (owner_.hotkey_registered_ || settings.hotkey.empty())
+        owner_.status_.Info("设置已保存");
 }
 
 void DialogManager::OnItemEditDone(const std::string& group_id, bool confirmed, const std::string& item_id,

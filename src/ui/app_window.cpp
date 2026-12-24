@@ -22,7 +22,7 @@
 #include "ui_builder.h"
 #include "utils/string_util.h"
 
-#include <dwmapi.h>
+#include "window_layout.h"
 
 using namespace DuiLib;
 
@@ -247,7 +247,7 @@ CControlUI* AppWindow::BuildRootUi() {
 LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) {
     // 必须先于 __InitWindow：布局属性读取、字体构建、shell 图标取材都依赖
     // PaintManager 缩放；晚了列表图标会按 100% 取 16px 小图再被放大发虚。
-    AlignDpi();
+    appui::SetPaintManagerDpi(m_pm, appui::QueryWindowDpi(m_hWnd));
     LONG styleValue = ::GetWindowLong(*this, GWL_STYLE);
     styleValue &= ~WS_CAPTION;
     ::SetWindowLong(*this, GWL_STYLE, styleValue | WS_CLIPSIBLINGS | WS_CLIPCHILDREN);
@@ -270,10 +270,8 @@ LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
     m_pm.AttachDialog(root);
     m_pm.AddNotifier(this);
 
-    RECT rc_caption{0, 0, 0, 30};
+    RECT rc_caption{0, 0, 0, 35};
     m_pm.SetCaptionRect(rc_caption);
-    RECT rc_sizebox{6, 6, 6, 6};
-    m_pm.SetSizeBox(rc_sizebox);
 
     groups_list_ = static_cast<CListUI*>(m_pm.FindControl(_T("groups_list")));
     items_list_ = static_cast<CListUI*>(m_pm.FindControl(_T("items_list")));
@@ -308,38 +306,50 @@ LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
 }
 
 void AppWindow::AlignDpi() {
-    // 窗口创建时几何已按物理像素摆好（默认尺寸/恢复布局都会换算），这里只对齐
-    // 渲染缩放，避免 CPaintManagerUI::SetDPI 内部的比例缩放造成二次放大。
-    appui::AlignPaintManagerDpi(m_pm, m_hWnd);
-    dpi_aligned_ = true;
+    restoring_ = false;
+    appui::SetPaintManagerDpi(m_pm, appui::QueryWindowDpi(m_hWnd));
+    UpdateResponsiveLayout();
 }
 
-LRESULT AppWindow::MessageHandler(UINT uMsg, WPARAM wParam, LPARAM lParam, bool& bHandled) {
-    if (uMsg == WM_DPICHANGED) {
-        if (!dpi_aligned_) {
-            // 初始化阶段（恢复布局跨屏移动会触发）：此刻渲染缩放必须保持 100%，
-            // 否则 fork 在创建尾声会按 GetMainMonitorDPI(96) 把窗口按比例砍半。
-            // 几何由调用方用物理像素摆好，这里直接吞掉。
-            bHandled = true;
-            return 0;
-        }
-        // 跨显示器拖动：按系统建议矩形（新 DPI 下的物理几何）摆窗口，再同步
-        // 渲染缩放。ui_state 落盘统一存 96 基准逻辑值，SaveUiState 自行换算。
-        const auto* suggested = reinterpret_cast<const RECT*>(lParam);
-        ::SetWindowPos(m_hWnd, nullptr, suggested->left, suggested->top,
-                       suggested->right - suggested->left, suggested->bottom - suggested->top,
-                       SWP_NOZORDER | SWP_NOACTIVATE);
-        appui::AlignPaintManagerDpi(m_pm, m_hWnd);
-        bHandled = true;
-        return 0;
+void AppWindow::UpdateResponsiveLayout() {
+    if (!group_panel_ || ::IsIconic(m_hWnd)) return;
+    RECT client{};
+    if (!::GetClientRect(m_hWnd, &client) || client.right <= 0) return;
+    auto* dpi = m_pm.GetDPIObj();
+    // WinImplBase 的 caption 读取时会缩放，sizebox 则直接按物理像素命中。
+    const int edge = dpi->ScaleInt(5);
+    m_pm.SetSizeBox(RECT{edge, edge, edge, edge});
+    const int width = dpi->ScaleIntBack(client.right);
+    const auto fit = [dpi](CControlUI* control, int logical) {
+        if (control && control->GetFixedWidth() != dpi->ScaleInt(logical)) control->SetFixedWidth(logical);
+    };
+    fit(group_panel_, appui::PanelWidth(preferred_panel_width_, width));
+    fit(group_dialog_, std::clamp(width - 16, 1, 360));
+    fit(status_line_, std::clamp(width - 16, 1, 460));
+}
+
+LRESULT AppWindow::OnGetMinMaxInfo(UINT, WPARAM, LPARAM lp, BOOL& handled) {
+    auto& limits = *reinterpret_cast<MINMAXINFO*>(lp);
+    const auto info = appui::MonitorInfo(::MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST));
+    const auto& work = info.rcWork;
+    limits.ptMaxPosition = {work.left - info.rcMonitor.left, work.top - info.rcMonitor.top};
+    limits.ptMaxSize = {work.right - work.left, work.bottom - work.top};
+    auto* dpi = m_pm.GetDPIObj();
+    using namespace launcher::constants::layout;
+    limits.ptMinTrackSize = {(std::min<LONG>)(limits.ptMaxSize.x, dpi->ScaleInt(kMinWindowWidth)),
+                             (std::min<LONG>)(limits.ptMaxSize.y, dpi->ScaleInt(kMinWindowHeight))};
+    handled = TRUE;
+    return 0;
+}
+
+LRESULT AppWindow::OnSize(UINT, WPARAM type, LPARAM, BOOL& handled) {
+    // 主窗没有圆角，不在每次拖动时重建窗口区域。保留 manager 的 WM_SIZE 重排。
+    if (type != SIZE_MINIMIZED && !restoring_) {
+        UpdateResponsiveLayout();
+        MarkUiStateDirty();
     }
-    BOOL custom_handled = FALSE;
-    const LRESULT custom_result = HandleCustomMessage(uMsg, wParam, lParam, custom_handled);
-    if (custom_handled) {
-        bHandled = true;
-        return custom_result;
-    }
-    return WindowImplBase::MessageHandler(uMsg, wParam, lParam, bHandled);
+    handled = FALSE;
+    return 0;
 }
 
 LRESULT AppWindow::TranslateAccelerator(MSG* pMsg) {
@@ -368,7 +378,7 @@ LRESULT AppWindow::TranslateAccelerator(MSG* pMsg) {
         }
     }
 
-    // 分组面板/分隔条上的滚轮 = 调整分组栏宽度（80-600 钳制，ui_state 持久化）。
+    // 分组面板 Ctrl+滚轮或分隔条上的滚轮 = 调整分组栏宽度（80-600 钳制，ui_state 持久化）。
     // 必须在消息循环层拦截：fork 的 OnMouseWheel 会先把事件发给命中控件
     // （分组列表滚走），HandleCustomMessage 阶段已无法撤回。锁定布局时禁用。
     if (pMsg != nullptr && pMsg->message == WM_MOUSEWHEEL && pMsg->hwnd == m_hWnd
@@ -378,15 +388,17 @@ LRESULT AppWindow::TranslateAccelerator(MSG* pMsg) {
         ::ScreenToClient(m_hWnd, &client);
         const RECT panel_rect = group_panel_->GetPos();
         const RECT splitter_rect = panel_splitter_->GetPos();
-        if (::PtInRect(&panel_rect, client) || ::PtInRect(&splitter_rect, client)) {
+        if ((::PtInRect(&panel_rect, client) && (::GetKeyState(VK_CONTROL) & 0x8000)) || ::PtInRect(&splitter_rect, client)) {
             const int delta = (static_cast<short>(HIWORD(pMsg->wParam)) > 0) ? 8 : -8;
             // GetFixedWidth 返回的是缩放后的物理值，SetFixedWidth 存逻辑值；
             // 读-改-写必须先反算回逻辑值，否则非 100% 缩放下每滚一次都翻倍。
             int width = m_pm.GetDPIObj()->ScaleIntBack(group_panel_->GetFixedWidth()) + delta;
             width = std::clamp(width, launcher::constants::layout::kMinGroupPanelWidth,
                                launcher::constants::layout::kMaxGroupPanelWidth);
-            group_panel_->SetFixedWidth(width);
-            m_pm.NeedUpdate();
+            RECT client_rect{};
+            ::GetClientRect(m_hWnd, &client_rect);
+            preferred_panel_width_ = appui::PanelWidth(width, m_pm.GetDPIObj()->ScaleIntBack(client_rect.right));
+            UpdateResponsiveLayout();
             MarkUiStateDirty();
             return S_OK;
         }
@@ -659,18 +671,26 @@ void AppWindow::CloseItemDialog() {
     dialog_manager_.CloseItemDialog();
 }
 
-void AppWindow::ApplySettings() {
+void AppWindow::ApplySettings(const core::Settings& previous) {
     RegisterConfiguredHotkey();
     ApplyAutorunRegistry(backend_.CurrentSettings().autorun);
 
     layout_locked_ = backend_.CurrentSettings().locked;
     auto_hide_ = backend_.CurrentSettings().auto_hide;
 
-    if (group_panel_ != nullptr) {
+    const auto& next = backend_.CurrentSettings();
+    if (previous.main_window_width != next.main_window_width || previous.main_window_height != next.main_window_height) {
+        if (::IsZoomed(m_hWnd)) ::ShowWindow(m_hWnd, SW_RESTORE);
+        ApplyDefaultWindowSize(false);
+        MarkUiStateDirty();
+    }
+    if (group_panel_ && previous.group_panel_width != next.group_panel_width) {
         int panel_width = static_cast<int>(backend_.CurrentSettings().group_panel_width);
         panel_width = std::clamp(panel_width, launcher::constants::layout::kMinGroupPanelWidth,
                                  launcher::constants::layout::kMaxGroupPanelWidth);
-        group_panel_->SetFixedWidth(panel_width);
+        preferred_panel_width_ = panel_width;
+        UpdateResponsiveLayout();
+        MarkUiStateDirty();
     }
     m_pm.NeedUpdate();
 }
@@ -692,14 +712,14 @@ void AppWindow::ApplyAutorunRegistry(bool enabled) {
             return;
         }
         const std::wstring value = L"\"" + std::wstring(exe_path, path_len) + L"\"";
-        const LSTATUS status = ::RegSetKeyValueW(key, nullptr, L"mlaunch", REG_SZ, value.c_str(),
+        const LSTATUS status = ::RegSetValueExW(key, L"mlaunch", 0, REG_SZ, reinterpret_cast<const BYTE*>(value.c_str()),
                                                  static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
         if (status != ERROR_SUCCESS) {
-            launcher::log::Warn("autorun: RegSetKeyValue failed err=" + std::to_string(status));
+            launcher::log::Warn("autorun: RegSetValueEx failed err=" + std::to_string(status));
         }
     } else {
         // 关闭/默认态都删除，顺带清掉历史遗留项。
-        ::RegDeleteKeyValueW(key, nullptr, L"mlaunch");
+        ::RegDeleteValueW(key, L"mlaunch");
     }
     ::RegCloseKey(key);
 }
@@ -728,20 +748,22 @@ LRESULT AppWindow::OnNcHitTest(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bH
 }
 
 bool AppWindow::ShouldStartHidden() const {
-    return backend_.CurrentSettings().start_hidden;
+    return backend_.CurrentSettings().start_hidden && hotkey_registered_;
 }
 
-void AppWindow::ApplyDefaultWindowSize() {
+void AppWindow::ApplyDefaultWindowSize(bool center) {
     int width = static_cast<int>(backend_.CurrentSettings().main_window_width);
     int height = static_cast<int>(backend_.CurrentSettings().main_window_height);
-    // 钳制在逻辑空间完成（settings 存的是 96 基逻辑值），再按 DPI 放大为物理像素。
-    width = std::clamp(width, 320, 3840);
-    height = std::clamp(height, 220, 2160);
-    const int dpi = static_cast<int>(::GetDpiForWindow(m_hWnd));
-    width = ::MulDiv(width, dpi, 96);
-    height = ::MulDiv(height, dpi, 96);
-    ::SetWindowPos(m_hWnd, nullptr, 0, 0, width, height,
-                   SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    const auto work = appui::MonitorInfo(::MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST)).rcWork;
+    const int dpi = appui::QueryWindowDpi(m_hWnd);
+    using namespace launcher::constants::layout;
+    RECT current{};
+    ::GetWindowRect(m_hWnd, &current);
+    const auto rc = appui::FitWindow(work, current.left, current.top,
+        ::MulDiv(std::clamp(width, kMinWindowWidth, 3840), dpi, 96),
+        ::MulDiv(std::clamp(height, kMinWindowHeight, 2160), dpi, 96), center);
+    ::SetWindowPos(m_hWnd, nullptr, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top,
+                   SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 std::string AppWindow::IconSourceForItem(const core::LaunchItem& item) const {

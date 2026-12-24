@@ -16,7 +16,7 @@ class AppWindow;
  * 对齐 VB6 frmEdit：独立无边框窗口，可在任意空白区域拖拽（含拖出主窗范围），
  * Esc 取消、Enter 确认。窗口销毁时自删除（OnFinalMessage）。
  */
-class ItemEditWindow : public DuiLib::WindowImplBase {
+class ItemEditWindow : public DuiLib::WindowImplBase, private DuiLib::ITranslateAccelerator {
 public:
     using DoneCallback = std::function<void(bool confirmed,
                                             const std::string& item_id,
@@ -35,6 +35,7 @@ public:
 
     LPCTSTR GetWindowClassName() const override { return _T("MLaunchItemEditWindow"); }
     DuiLib::CDuiString GetSkinFile() override { return _T(""); }
+    LRESULT TranslateAccelerator(MSG* msg) override;
     void OnFinalMessage(HWND hWnd) override;
     void Notify(DuiLib::TNotifyUI& msg) override;
     LRESULT OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) override;
@@ -62,6 +63,7 @@ private:
     std::string initial_workdir_;
     std::string icon_location_;
 
+    DuiLib::CVerticalLayoutUI* form_ = nullptr;
     DuiLib::CEditUI* name_input_ = nullptr;
     DuiLib::CEditUI* target_input_ = nullptr;
     DuiLib::CEditUI* args_input_ = nullptr;

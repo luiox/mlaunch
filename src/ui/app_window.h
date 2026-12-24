@@ -36,13 +36,11 @@ public:
     /** @brief 启动隐藏模式（settings.start_hidden）：不显示主窗，热键唤出。 */
     bool ShouldStartHidden() const;
     /** @brief Resize window to settings default size (used when no saved layout). */
-    void ApplyDefaultWindowSize();
+    void ApplyDefaultWindowSize(bool center = true);
 
     /** @brief 窗口创建后把 PaintManager 缩放对齐到窗口真实 DPI（多显示器场景）。 */
     void AlignDpi();
 
-    /** @brief AlignDpi 是否已完成；之前吞掉初始化期间的 WM_DPICHANGED。 */
-    bool dpi_aligned_ = false;
     /** @brief 按设置同步 HKCU Run 注册表项（开机自启）。静态无状态，可在任意处调用。 */
     static void ApplyAutorunRegistry(bool enabled);
     /** @brief 只读后端访问（shell 菜单占位符展开等 UI 侧消费）。 */
@@ -50,7 +48,8 @@ public:
     std::string IconSourceForItem(const core::LaunchItem& item) const;
 
     void Notify(DuiLib::TNotifyUI& msg) override;
-    LRESULT MessageHandler(UINT uMsg, WPARAM wParam, LPARAM lParam, bool& bHandled) override;
+    LRESULT OnGetMinMaxInfo(UINT, WPARAM, LPARAM, BOOL& handled) override;
+    LRESULT OnSize(UINT, WPARAM, LPARAM, BOOL& handled) override;
     LRESULT OnClose(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) override;
     LRESULT OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) override;
     // 锁定布局时把 caption/缩放边框命中改为 HTCLIENT（禁拖动/缩放）。
@@ -134,7 +133,7 @@ private:
     std::filesystem::path GetExeDir() const;
 
     /** @brief Re-apply persisted settings: global hotkey, live group panel width. */
-    void ApplySettings();
+    void ApplySettings(const core::Settings& previous);
     /** @brief (Re)register the configured global hotkey; empty hotkey unregisters. */
     void RegisterConfiguredHotkey();
     /** @brief Parse "Ctrl+Alt+S" style text into Win32 modifier/VK codes. */
@@ -204,6 +203,10 @@ private:
     bool layout_locked_ = false;
     bool auto_hide_ = false;
 
+    void UpdateResponsiveLayout();
+    void FitToWorkArea();
+    int preferred_panel_width_ = 220;
+    bool restoring_ = true;
     bool splitter_dragging_ = false;
     int splitter_drag_start_x_ = 0;
     int splitter_start_width_ = 220;

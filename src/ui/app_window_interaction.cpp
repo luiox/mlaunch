@@ -3,31 +3,20 @@
 #include <Windows.h>
 #include <shellapi.h>
 
-#include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>
 
 #include "constants.h"
-#include "logger.h"
+#include "dpi_helper.h"
+#include "window_layout.h"
 #include "utils/string_util.h"
 
 using namespace DuiLib;
 
 namespace {
 
-constexpr bool kDragDebugLog = true;
-constexpr int kListDragStartThresholdPx = 2;
-
-void DebugLog(const std::string& text) {
-    if (!kDragDebugLog) {
-        return;
-    }
-    std::string line = "[drag] " + text + "\n";
-    std::fputs(line.c_str(), stderr);
-    std::fflush(stderr);
-    launcher::log::Debug(line);
-}
+constexpr int kListDragStartThreshold = 4;
 
 } // namespace
 
@@ -69,7 +58,6 @@ void AppWindow::ResetListDragState() {
 
 bool AppWindow::CommitListDragReorder() {
     if (list_drag_from_index_ < 0 || list_drag_hover_index_ < 0 || list_drag_from_index_ == list_drag_hover_index_) {
-        DebugLog("commit skipped from=" + std::to_string(list_drag_from_index_) + " to=" + std::to_string(list_drag_hover_index_));
         return false;
     }
 
@@ -86,7 +74,6 @@ bool AppWindow::CommitListDragReorder() {
             return false;
         }
 
-        DebugLog("reorder groups request id=" + dragged_group_id + " from=" + std::to_string(list_drag_from_index_) + " to=" + std::to_string(list_drag_hover_index_));
         if (!backend_.ReorderGroup(dragged_group_id, list_drag_hover_index_, &error)) {
             status_.Error("分组排序失败：" + error);
             return false;
@@ -95,7 +82,6 @@ bool AppWindow::CommitListDragReorder() {
         RenderGroups();
         SelectGroupByIndex(list_drag_hover_index_);
         m_pm.NeedUpdate();
-        DebugLog("commit groups from=" + std::to_string(list_drag_from_index_) + " to=" + std::to_string(list_drag_hover_index_));
         status_.Info("分组已调整顺序");
         return true;
     }
@@ -113,7 +99,6 @@ bool AppWindow::CommitListDragReorder() {
         }
 
         const std::string dragged_item_id = item_ids_[list_drag_from_index_];
-        DebugLog("reorder items request id=" + dragged_item_id + " from=" + std::to_string(list_drag_from_index_) + " to=" + std::to_string(list_drag_hover_index_));
         if (!backend_.ReorderItemInGroup(active_group_id_, dragged_item_id, list_drag_hover_index_, &error)) {
             status_.Error("条目排序失败：" + error);
             return false;
@@ -130,7 +115,6 @@ bool AppWindow::CommitListDragReorder() {
                 selected_item_group_id_ = item_group_ids_[list_drag_hover_index_];
             }
         }
-        DebugLog("commit items from=" + std::to_string(list_drag_from_index_) + " to=" + std::to_string(list_drag_hover_index_));
         status_.Info("条目已调整顺序");
         return true;
     }
@@ -187,7 +171,7 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         return pt;
     };
 
-    if (uMsg == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE && auto_hide_
+    if (uMsg == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE && auto_hide_ && hotkey_registered_
         && ::IsWindowVisible(m_hWnd) && !::IsIconic(m_hWnd)) {
         // 失焦自动隐藏：新激活窗口属于本线程（设置/编辑弹窗、确认框、
         // 原生菜单、文件对话框）时不隐藏，否则交给热键唤回。
@@ -210,7 +194,7 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         // 到这里 rect 可能仍是 0,0,0,0——先 UpdateWindow 同步走一次
         // OnPaint 全量重排（root 已被 NeedUpdate 标记），再创建原生 EDIT。
         ::UpdateWindow(m_hWnd);
-        if (search_input_ != nullptr) {
+        if (search_mode_ && search_input_ != nullptr) {
             search_input_->SetFocus();
             const int text_len = search_input_->GetText().GetLength();
             search_input_->SetSel(text_len, text_len);
@@ -237,7 +221,7 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         ::UpdateWindow(m_hWnd);
         if (group_rename_active_ && group_rename_edit_ != nullptr) {
             group_rename_edit_->SetFocus();
-            // CEditUI::SetSel 在此 fork 是空实现，全选现名走原生 EM_SETSEL，
+            // 兼容未实现 SetSel 的旧版 DuiLib，直接发送 EM_SETSEL，
             // 直接输入即覆盖（对齐常规重命名交互）。
             const HWND focused = ::GetFocus();
             if (focused != nullptr) {
@@ -248,28 +232,34 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         return 0;
     }
 
-    if (uMsg == WM_GETMINMAXINFO) {
-        auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
-        if (info != nullptr) {
-            // 最小尺寸存 96 基准逻辑值，按当前渲染 DPI 换算成物理像素钳制。
-            const int min_w = m_pm.GetDPIObj()->ScaleInt(launcher::constants::layout::kMinWindowWidth);
-            const int min_h = m_pm.GetDPIObj()->ScaleInt(launcher::constants::layout::kMinWindowHeight);
-            info->ptMinTrackSize.x = min_w;
-            info->ptMinTrackSize.y = min_h;
-            bHandled = TRUE;
-            return 0;
+    // WinImplBase 在这里分派窗口消息；MessageHandler 是可选的消息过滤器，不是窗口过程。
+    if (uMsg == WM_DPICHANGED && lParam && LOWORD(wParam)) {
+        if (!restoring_) {
+            const RECT suggested = *reinterpret_cast<const RECT*>(lParam);
+            const auto work = appui::MonitorInfo(::MonitorFromRect(&suggested, MONITOR_DEFAULTTONEAREST)).rcWork;
+            appui::SetPaintManagerDpi(m_pm, LOWORD(wParam));
+            const auto r = ::IsZoomed(m_hWnd) ? work : appui::FitWindow(work, suggested.left, suggested.top,
+                suggested.right - suggested.left, suggested.bottom - suggested.top);
+            ::SetWindowPos(m_hWnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                           SWP_NOZORDER | SWP_NOACTIVATE);
+            UpdateResponsiveLayout();
         }
+        bHandled = TRUE;
+        return 0;
+    }
+    if (uMsg == WM_DISPLAYCHANGE || (uMsg == WM_SETTINGCHANGE && wParam == SPI_SETWORKAREA)) {
+        FitToWorkArea();
     }
 
     // 分隔条是透明窄条，悬停时给出左右调整光标作为可拖拽的提示。
     if (uMsg == WM_SETCURSOR && LOWORD(lParam) == HTCLIENT
-        && !layout_locked_ && panel_splitter_ != nullptr) {
+        && !layout_locked_ && !search_mode_ && panel_splitter_ != nullptr) {
         const DWORD cursor_pos = ::GetMessagePos();
         POINT pt{static_cast<short>(LOWORD(cursor_pos)), static_cast<short>(HIWORD(cursor_pos))};
         ::ScreenToClient(m_hWnd, &pt);
         RECT rc = panel_splitter_->GetPos();
-        rc.left -= 3;
-        rc.right += 3;
+        rc.left -= m_pm.GetDPIObj()->ScaleInt(3);
+        rc.right += m_pm.GetDPIObj()->ScaleInt(3);
         if (::PtInRect(&rc, pt)) {
             ::SetCursor(::LoadCursorW(nullptr, IDC_SIZEWE));
             bHandled = TRUE;
@@ -285,7 +275,7 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         // 先初始化拖拽状态，再根据鼠标命中区域决定是否进入列表拖拽准备态。
         ResetListDragState();
         // 锁定布局：禁用列表拖拽重排（分组/条目）。
-        if (!layout_locked_) {
+        if (!layout_locked_ && !search_mode_) {
             const int group_index = HitTestListIndex(groups_list_, pt);
             if (group_index >= 0) {
                 drag_list_kind_ = DragListKind::Groups;
@@ -298,7 +288,7 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
                 list_drag_polling_ = true;
             } else {
                 const int item_index = HitTestListIndex(items_list_, pt);
-                if (item_index >= 0 && !search_mode_) {
+                if (item_index >= 0) {
                     drag_list_kind_ = DragListKind::Items;
                     list_drag_prepared_ = true;
                     list_drag_down_point_ = pt;
@@ -311,13 +301,11 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
             }
         }
 
-        DebugLog("down g=" + std::to_string(HitTestListIndex(groups_list_, pt)) + " i=" + std::to_string(HitTestListIndex(items_list_, pt)));
-
         // 优先命中分隔条，避免与列表拖拽冲突；锁定布局时禁用分隔条拖动。
-        if (!layout_locked_ && panel_splitter_ != nullptr && group_panel_ != nullptr) {
+        if (!layout_locked_ && !search_mode_ && panel_splitter_ != nullptr && group_panel_ != nullptr) {
             RECT rc = panel_splitter_->GetPos();
-            rc.left -= 3;
-            rc.right += 3;
+            rc.left -= m_pm.GetDPIObj()->ScaleInt(3);
+            rc.right += m_pm.GetDPIObj()->ScaleInt(3);
             if (PtInRect(&rc, pt)) {
                 ResetListDragState();
                 splitter_dragging_ = true;
@@ -341,15 +329,13 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         const int dx = std::abs(pt.x - list_drag_down_point_.x);
         const int dy = std::abs(pt.y - list_drag_down_point_.y);
         if ((wParam & MK_LBUTTON) == 0) {
-            DebugLog("cancel prepared: lbutton released");
-            ReleaseCapture();
             ResetListDragState();
+            if (::GetCapture() == m_hWnd) ::ReleaseCapture();
             bHandled = TRUE;
             return 0;
         }
-        if (dx >= kListDragStartThresholdPx || dy >= kListDragStartThresholdPx) {
+        if ((std::max)(dx, dy) >= m_pm.GetDPIObj()->ScaleInt(kListDragStartThreshold)) {
             list_dragging_ = true;
-            DebugLog("start drag from=" + std::to_string(list_drag_from_index_));
         }
     }
 
@@ -368,7 +354,6 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
             if (target_list != nullptr) {
                 target_list->SelectItem(hover_index, false);
             }
-            DebugLog("hover -> " + std::to_string(hover_index));
         }
         bHandled = TRUE;
         return 0;
@@ -382,16 +367,7 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         RECT client{};
         ::GetClientRect(m_hWnd, &client);
         const int total_width = dpi->ScaleIntBack(client.right - client.left);
-        const int min_group = launcher::constants::layout::kMinGroupPanelWidth;
-        const int min_items = launcher::constants::layout::kMinItemsPanelWidth;
-        const int max_group = (total_width - min_items - 12 > min_group) ? (total_width - min_items - 12) : min_group;
-
-        if (next_width < min_group) {
-            next_width = min_group;
-        }
-        if (next_width > max_group) {
-            next_width = max_group;
-        }
+        next_width = appui::PanelWidth(next_width, total_width);
 
         if (splitter_pending_width_ != next_width) {
             splitter_pending_width_ = next_width;
@@ -403,8 +379,8 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         const int current_width = m_pm.GetDPIObj()->ScaleIntBack(group_panel_->GetFixedWidth());
         const bool delta_large = std::abs(current_width - splitter_pending_width_) >= 3;
         if ((time_ready || delta_large) && current_width != splitter_pending_width_) {
-            group_panel_->SetFixedWidth(splitter_pending_width_);
-            m_pm.NeedUpdate();
+            preferred_panel_width_ = splitter_pending_width_;
+            UpdateResponsiveLayout();
             splitter_last_update_tick_ = now;
         }
         bHandled = TRUE;
@@ -416,8 +392,8 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         ReleaseCapture();
         if (group_panel_ != nullptr && splitter_pending_width_ >= 0
             && m_pm.GetDPIObj()->ScaleIntBack(group_panel_->GetFixedWidth()) != splitter_pending_width_) {
-            group_panel_->SetFixedWidth(splitter_pending_width_);
-            m_pm.NeedUpdate();
+            preferred_panel_width_ = splitter_pending_width_;
+            UpdateResponsiveLayout();
         }
         MarkUiStateDirty();
         bHandled = TRUE;
@@ -425,25 +401,25 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
     }
 
     if (uMsg == WM_LBUTTONUP && list_dragging_) {
-        ReleaseCapture();
+        // ReleaseCapture synchronously sends WM_CAPTURECHANGED: clear the drag first.
         CommitListDragReorder();
         ResetListDragState();
+        if (::GetCapture() == m_hWnd) ::ReleaseCapture();
         bHandled = TRUE;
         return 0;
     }
 
     if (uMsg == WM_LBUTTONUP && list_drag_prepared_) {
-        ReleaseCapture();
-        DebugLog("prepared only, no drag");
         ResetListDragState();
+        if (::GetCapture() == m_hWnd) ::ReleaseCapture();
     }
 
     if (uMsg == WM_CAPTURECHANGED && splitter_dragging_) {
         splitter_dragging_ = false;
         if (group_panel_ != nullptr && splitter_pending_width_ >= 0
             && m_pm.GetDPIObj()->ScaleIntBack(group_panel_->GetFixedWidth()) != splitter_pending_width_) {
-            group_panel_->SetFixedWidth(splitter_pending_width_);
-            m_pm.NeedUpdate();
+            preferred_panel_width_ = splitter_pending_width_;
+            UpdateResponsiveLayout();
         }
         MarkUiStateDirty();
         bHandled = TRUE;
@@ -456,43 +432,14 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
             if (list_dragging_) {
                 CommitListDragReorder();
             }
-            DebugLog("capture changed -> finalize drag state");
             ResetListDragState();
             bHandled = TRUE;
             return 0;
         }
-        DebugLog("capture changed while holding left button, keep dragging");
     }
 
-    // WM_ENTRYSIZEMOVE(0x0231)/WM_EXITSIZEMOVE(0x0232)：部分 SDK 头未暴露，用字面量。
-    if (uMsg == 0x0231) {
-        // 对齐原版：拖拽/缩放期间挂起重绘（DWM 显示旧帧），结束后统一重排去闪烁。
-        m_pm.LockUpdate(true);
-    }
-
-    if (uMsg == 0x0232) {
-        if (m_pm.IsLockUpdate()) {
-            m_pm.LockUpdate(false);
-            if (m_pm.GetRoot() != nullptr) {
-                m_pm.GetRoot()->NeedUpdate();
-            }
-            m_pm.NeedUpdate();
-            m_pm.Invalidate();
-        }
-        MarkUiStateDirty();
-    }
-
-    if (uMsg == WM_SIZE) {
-        m_pm.NeedUpdate();
-        if (wParam != SIZE_MINIMIZED) {
-            MarkUiStateDirty();
-        }
-    }
-
-    if (uMsg == WM_MOVE) {
-        m_pm.NeedUpdate();
-        MarkUiStateDirty();
-    }
+    // 拖动期间沿用 DuiLib 的双缓冲绘制。仅移动不重排，缩放由 OnSize 处理。
+    if (uMsg == WM_MOVE && !restoring_ && !::IsIconic(m_hWnd)) MarkUiStateDirty();
 
     if (uMsg == WM_TIMER && wParam == launcher::constants::timer::kStatusToast) {
         status_.Hide();
@@ -526,9 +473,8 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
             if (list_dragging_) {
                 CommitListDragReorder();
             }
-            ReleaseCapture();
-            DebugLog("poll release");
             ResetListDragState();
+            if (::GetCapture() == m_hWnd) ::ReleaseCapture();
             bHandled = TRUE;
             return 0;
         }
@@ -536,9 +482,8 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         if (list_drag_prepared_ && !list_dragging_) {
             const int dx = std::abs(pt.x - list_drag_down_point_.x);
             const int dy = std::abs(pt.y - list_drag_down_point_.y);
-            if (dx >= kListDragStartThresholdPx || dy >= kListDragStartThresholdPx) {
+            if ((std::max)(dx, dy) >= m_pm.GetDPIObj()->ScaleInt(kListDragStartThreshold)) {
                 list_dragging_ = true;
-                DebugLog("start drag(from poll) from=" + std::to_string(list_drag_from_index_));
             }
         }
 
@@ -556,7 +501,6 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
                 if (target_list != nullptr) {
                     target_list->SelectItem(hover_index, false);
                 }
-                DebugLog("hover(from poll) -> " + std::to_string(hover_index));
             }
         }
 
@@ -575,7 +519,7 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         POINT client_point = screen_point;
         ScreenToClient(m_hWnd, &client_point);
 
-        const bool over_group = SelectListRowFromPoint(groups_list_, group_ids_, client_point, &active_group_id_);
+        const bool over_group = !search_mode_ && SelectListRowFromPoint(groups_list_, group_ids_, client_point, &active_group_id_);
         if (over_group) {
             RenderItems();
             ShowGroupContextMenu(screen_point);

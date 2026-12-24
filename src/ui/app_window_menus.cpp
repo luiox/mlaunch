@@ -910,6 +910,10 @@ void AppWindow::ToggleLayoutLock() {
 }
 
 void AppWindow::ToggleAutoHide() {
+    if (!auto_hide_ && !hotkey_registered_) {
+        status_.Warn("请先在设置中配置可用的全局热键，以便唤回窗口");
+        return;
+    }
     core::Settings next = backend_.CurrentSettings();
     next.auto_hide = !next.auto_hide;
     std::string error;
