@@ -259,6 +259,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     auto* page_window = new CVerticalLayoutUI();
     page_window->EnableScrollBar(true, false);
     appui::StyleScrollbars(page_window);
+    page_window->SetChildPadding(4);
     page_window->SetVisible(false);
     content->Add(page_window);
     follow_cursor_check_ = make_check_row(page_window, _T("settings_follow_cursor_check"), _T("唤出时跟随鼠标所在屏幕"), draft_.follow_cursor);
@@ -266,7 +267,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
         auto* row = new CHorizontalLayoutUI();
         row->SetFixedHeight(26);
         row->SetAttribute(_T("childpadding"), _T("4"));
-        row->Add(MakeFieldLabel(_T("默认宽高"), 112));
+        row->Add(MakeFieldLabel(_T("默认宽高"), 132));
         width_input_ = MakeInput(_T("settings_width_input"));
         width_input_->SetFixedWidth(60);
         width_input_->SetNumberOnly(true);

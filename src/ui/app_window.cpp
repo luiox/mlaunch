@@ -25,6 +25,7 @@
 #include "utils/string_util.h"
 
 #include "window_layout.h"
+#include "popup_window.h"
 
 using namespace DuiLib;
 
@@ -392,6 +393,15 @@ LRESULT AppWindow::OnSize(UINT, WPARAM type, LPARAM, BOOL& handled) {
 
 LRESULT AppWindow::TranslateAccelerator(MSG* pMsg) {
     if (HandleLauncherKey(pMsg)) return S_OK;
+    if (group_dialog_ && group_dialog_->IsVisible() && pMsg && pMsg->hwnd &&
+        ::GetAncestor(pMsg->hwnd, GA_ROOT) == m_hWnd) {
+        if (pMsg->message == WM_MOUSEWHEEL) return S_OK;
+        if (pMsg->message == WM_KEYDOWN && pMsg->wParam == VK_RETURN) {
+            ConfirmGroupDialog();
+            return S_OK;
+        }
+        return S_FALSE;
+    }
     // 原生 EDIT 子窗口内的键盘消息只到 EDIT（Win32 机制），在 fork 消息循环
     // 派发前拦截；键位→业务动作属宿主职责，不下沉进 DuiLib。
     // 返回约定见头文件：S_OK 吞掉、S_FALSE 放行。
@@ -461,15 +471,18 @@ void AppWindow::SelectItemByIndex(int index) {
 }
 
 void AppWindow::Notify(TNotifyUI& msg) {
-    if (_tcscmp(msg.sType, DUI_MSGTYPE_CLICK) == 0) {
-        if (msg.pSender != nullptr && msg.pSender->GetName() == _T("group_dialog_ok")) {
+    if (group_dialog_ && group_dialog_->IsVisible()) {
+        if (!msg.pSender) return;
+        const auto name = msg.pSender->GetName();
+        if (msg.sType == DUI_MSGTYPE_CLICK) {
+            if (name == _T("group_dialog_ok")) ConfirmGroupDialog();
+            else if (name == _T("group_dialog_cancel") || name == _T("group_dialog_close")) CloseGroupDialog();
+        } else if (msg.sType == DUI_MSGTYPE_RETURN && msg.pSender == group_dialog_input_) {
             ConfirmGroupDialog();
-            return;
         }
-        if (msg.pSender != nullptr && msg.pSender->GetName() == _T("group_dialog_cancel")) {
-            CloseGroupDialog();
-            return;
-        }
+        return;
+    }
+    if (_tcscmp(msg.sType, DUI_MSGTYPE_CLICK) == 0) {
         if (msg.pSender != nullptr && msg.pSender->GetName() == _T("closebtn")) {
             // 关闭即最小化模式：关闭按钮只收进任务栏，退出走主菜单。
             if (backend_.CurrentSettings().close_minimize) {
@@ -721,6 +734,8 @@ void AppWindow::ApplyAppearance(const core::Settings* previous) {
     if (!previous || previous->theme != s.theme) {
         const auto& colors = appui::Colors(s.theme);
         m_pm.FindControl(_T("top_bar"))->SetBkColor(colors.panel);
+        m_pm.FindControl(_T("group_dialog_bar"))->SetBkColor(colors.panel);
+        appui::StylePrimaryButton(static_cast<appui::ButtonUI*>(m_pm.FindControl(_T("group_dialog_ok"))), s.theme);
         group_panel_->SetBkColor(colors.panel);
         groups_list_->SetBkColor(colors.panel);
         groups_list_->GetListInfo()->SetSelectedItemBkColor(colors.group_selected);

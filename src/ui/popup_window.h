@@ -18,5 +18,7 @@ private:
     int height_ = 0;
 };
 
+TitleBarUI* MakeDialogTitle(LPCTSTR name, LPCTSTR label_name, LPCTSTR text, LPCTSTR close_name, int theme);
+void StylePrimaryButton(ButtonUI* button, int theme);
 DuiLib::CHorizontalLayoutUI* MakeDialogActions(LPCTSTR ok, LPCTSTR cancel, int theme);
 } // namespace appui

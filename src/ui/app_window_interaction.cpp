@@ -411,6 +411,22 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         FitToWorkArea();
     }
 
+    // The group form is modal within the launcher. Do not let the splitter,
+    // context menu or list shortcuts behind the overlay act on the selection.
+    if (group_dialog_ && group_dialog_->IsVisible()) {
+        if (uMsg == WM_CONTEXTMENU || uMsg == WM_KEYDOWN || uMsg == WM_DROPFILES) {
+            if (uMsg == WM_DROPFILES) ::DragFinish(reinterpret_cast<HDROP>(wParam));
+            if (uMsg == WM_KEYDOWN && wParam == VK_RETURN) ConfirmGroupDialog();
+            if (uMsg == WM_KEYDOWN && wParam == VK_ESCAPE) CloseGroupDialog();
+            bHandled = TRUE;
+            return 0;
+        }
+        if (uMsg == WM_SETCURSOR || (uMsg >= WM_MOUSEFIRST && uMsg <= WM_MOUSELAST)) {
+            bHandled = FALSE;
+            return 0;
+        }
+    }
+
     // 分隔条是透明窄条，悬停时给出左右调整光标作为可拖拽的提示。
     if (uMsg == WM_SETCURSOR && LOWORD(lParam) == HTCLIENT
         && !backend_.CurrentSettings().lock_size && !search_mode_ && panel_splitter_ != nullptr) {
@@ -693,18 +709,6 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
             ::PostMessage(m_hWnd, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(m_hWnd), static_cast<LPARAM>(-1));
             bHandled = TRUE;
             return 0;
-        }
-        if (group_dialog_ != nullptr && group_dialog_->IsVisible()) {
-            if (wParam == VK_RETURN) {
-                ConfirmGroupDialog();
-                bHandled = TRUE;
-                return 0;
-            }
-            if (wParam == VK_ESCAPE) {
-                CloseGroupDialog();
-                bHandled = TRUE;
-                return 0;
-            }
         }
         if (wParam == VK_RETURN) {
             LaunchSelectedItem();

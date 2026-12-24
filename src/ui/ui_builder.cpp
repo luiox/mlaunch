@@ -4,6 +4,7 @@
 #include "file_icon_control.h"
 #include "icon_manager.h"
 #include "ui_controls.h"
+#include "popup_window.h"
 
 using namespace DuiLib;
 
@@ -131,7 +132,15 @@ CControlUI* UiBuilder::BuildRootUi() const {
     status->SetTextStyle(DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     root->Add(status);
 
-    auto* groupDialog = new CVerticalLayoutUI();
+    auto* shade = new CControlUI();
+    shade->SetName(_T("group_dialog_shade"));
+    shade->SetFloat(true);
+    shade->SetFloatPercent({0, 0, 1, 1});
+    shade->SetBkColor(0x380D1C2A);
+    shade->SetVisible(false);
+    root->Add(shade);
+
+    auto* groupDialog = new appui::FramedLayout<CVerticalLayoutUI>();
     groupDialog->SetName(_T("group_dialog"));
     groupDialog->SetVisible(false);
     groupDialog->SetFloat(true);
@@ -139,19 +148,10 @@ CControlUI* UiBuilder::BuildRootUi() const {
     groupDialog->SetFixedWidth(360);
     groupDialog->SetFixedHeight(150);
     groupDialog->SetAttribute(_T("bkcolor"), _T("0xFFFFFFFF"));
-    groupDialog->SetAttribute(_T("bordercolor"), _T("0xFFD2D2D2"));
-    groupDialog->SetAttribute(_T("bordersize"), _T("1"));
-    groupDialog->SetAttribute(_T("inset"), _T("12,10,12,10"));
-    groupDialog->SetAttribute(_T("childpadding"), _T("8"));
-
-    auto* groupDialogTitle = new CLabelUI();
-    groupDialogTitle->SetName(_T("group_dialog_title"));
-    groupDialogTitle->SetText(_T("新建分组"));
-    groupDialogTitle->SetFixedHeight(24);
-    groupDialogTitle->SetTextColor(0xFF1A1A1A);
-    groupDialogTitle->SetFont(0);
-    groupDialog->Add(groupDialogTitle);
-
+    groupDialog->Add(appui::MakeDialogTitle(_T("group_dialog_bar"), _T("group_dialog_title"),
+                                            _T("新建分组"), _T("group_dialog_close"), 0));
+    auto* form = new CVerticalLayoutUI();
+    form->SetAttribute(_T("inset"), _T("12,18,12,0"));
     auto* groupDialogInput = new CEditUI();
     groupDialogInput->SetName(_T("group_dialog_input"));
     groupDialogInput->SetFixedHeight(28);
@@ -161,19 +161,10 @@ CControlUI* UiBuilder::BuildRootUi() const {
     groupDialogInput->SetAttribute(_T("bordercolor"), _T("0xFFD2D2D2"));
     groupDialogInput->SetAttribute(_T("bkcolor"), _T("0xFFFFFFFF"));
     groupDialogInput->SetAttribute(_T("textpadding"), _T("6,3,6,3"));
-    groupDialog->Add(groupDialogInput);
-
-    auto* actions = new CHorizontalLayoutUI();
-    actions->SetAttribute(_T("childpadding"), _T("8"));
-    actions->SetAttribute(_T("childalign"), _T("right"));
-
-    auto* okButton = appui::MakeTextButton(_T("group_dialog_ok"), _T("确定"), 88);
-    actions->Add(okButton);
-
-    auto* cancelButton = appui::MakeTextButton(_T("group_dialog_cancel"), _T("取消"), 88);
-    actions->Add(cancelButton);
-
-    groupDialog->Add(actions);
+    groupDialogInput->SetAttribute(_T("bordersize"), _T("1"));
+    form->Add(groupDialogInput);
+    groupDialog->Add(form);
+    groupDialog->Add(appui::MakeDialogActions(_T("group_dialog_ok"), _T("group_dialog_cancel"), 0));
     root->Add(groupDialog);
 
     // 分组原地重命名编辑框：float 且不带 align，父布局不重排它的 rect，

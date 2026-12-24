@@ -43,22 +43,33 @@ void PopupWindow::ShowPopup(HWND owner, LPCTSTR title, int logical_height) {
 CVerticalLayoutUI* PopupWindow::BuildFrame(int theme) {
     auto* root = new FramedLayout<CVerticalLayoutUI>();
     root->SetBkColor(0xFFFFFFFF);
+    root->Add(MakeDialogTitle(_T("popup_title"), _T("popup_caption"), title_, _T("popup_close"), theme));
+    return root;
+}
+
+TitleBarUI* MakeDialogTitle(LPCTSTR name, LPCTSTR label_name, LPCTSTR text, LPCTSTR close_name, int theme) {
     auto* bar = new TitleBarUI();
-    bar->SetName(_T("popup_title"));
+    bar->SetName(name);
     bar->SetBkColor(Colors(theme).panel);
     auto* label = new CLabelUI();
-    label->SetText(title_);
+    label->SetName(label_name);
+    label->SetText(text);
     label->SetTextColor(0xFF1A1A1A);
     label->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     bar->Add(label);
     auto* close = new CloseButton();
-    close->SetName(_T("popup_close"));
+    close->SetName(close_name);
     close->SetToolTip(_T("关闭"));
     close->SetFixedWidth(40);
     close->SetStateColors(0, 0xFFD03942, 0xFFAD2029);
     bar->Add(close);
-    root->Add(bar);
-    return root;
+    return bar;
+}
+
+void StylePrimaryButton(ButtonUI* primary, int theme) {
+    primary->SetTextColor(0xFFFFFFFF);
+    primary->SetStateColors(Colors(theme).accent, theme == 2 ? 0xFF05674F : 0xFF145DAA,
+                            theme == 2 ? 0xFF06543F : 0xFF104680);
 }
 
 CHorizontalLayoutUI* MakeDialogActions(LPCTSTR ok, LPCTSTR cancel, int theme) {
@@ -69,9 +80,7 @@ CHorizontalLayoutUI* MakeDialogActions(LPCTSTR ok, LPCTSTR cancel, int theme) {
     footer->SetAttribute(_T("childpadding"), _T("8"));
     footer->SetBkColor(0xFFF6F7F9);
     auto* primary = static_cast<ButtonUI*>(MakeTextButton(ok, _T("确定"), 80));
-    primary->SetTextColor(0xFFFFFFFF);
-    primary->SetStateColors(Colors(theme).accent, theme == 2 ? 0xFF05674F : 0xFF145DAA,
-                            theme == 2 ? 0xFF06543F : 0xFF104680);
+    StylePrimaryButton(primary, theme);
     footer->Add(primary);
     footer->Add(MakeTextButton(cancel, _T("取消"), 80));
     return footer;

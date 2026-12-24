@@ -42,6 +42,8 @@ void DialogManager::OpenGroupDialog(bool rename_mode, const std::string& group_i
         owner_.group_dialog_input_->SetText(_T(""));
     }
 
+    owner_.CancelGroupHover();
+    owner_.m_pm.FindControl(_T("group_dialog_shade"))->SetVisible(true);
     owner_.group_dialog_->SetVisible(true);
     // 布局完成后再聚焦：此刻对话框 rect 还没算出来（float 控件要等重排），
     // 同步 SetFocus 会以 0 尺寸创建原生 EDIT 且之后不再跟随重排（同 kFocusSearchMsg）。
@@ -53,7 +55,9 @@ void DialogManager::CloseGroupDialog() {
     if (owner_.group_dialog_ == nullptr) {
         return;
     }
+    owner_.m_pm.SetFocus(nullptr);
     owner_.group_dialog_->SetVisible(false);
+    owner_.m_pm.FindControl(_T("group_dialog_shade"))->SetVisible(false);
     owner_.group_dialog_group_id_.clear();
     owner_.group_dialog_rename_mode_ = false;
     owner_.m_pm.NeedUpdate();
