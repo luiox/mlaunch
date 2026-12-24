@@ -130,7 +130,22 @@ bool AppWindow::LoadBackendData() {
 
     RenderGroups();
     if (!group_ids_.empty()) {
-        SelectGroupByIndex(0);
+        int selected = 0;
+        if (const auto& saved = backend_.CurrentSettings().current_group; saved) {
+            auto found = std::find(group_ids_.begin(), group_ids_.end(), *saved);
+            // Old cfg files can store names or numbers. Do not assume a tab index base.
+            if (found == group_ids_.end()) {
+                for (const auto& group : backend_.Data().groups) {
+                    if (!group.hidden && group.name == *saved) {
+                        found = std::find(group_ids_.begin(), group_ids_.end(), group.id);
+                        break;
+                    }
+                }
+            }
+            if (found != group_ids_.end() && !backend_.IsRecycleBinId(*found))
+                selected = static_cast<int>(found - group_ids_.begin());
+        }
+        SelectGroupByIndex(selected);
     }
     launcher::log::Info("backend data loaded");
     status_.Info("就绪");

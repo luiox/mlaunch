@@ -15,6 +15,46 @@ protected:
     void Write(const std::string& content) { std::ofstream out(input, std::ios::binary); out << content; }
 };
 
+TEST_F(ImportTest, FirstRunFindsDataNextToExecutableWithoutOverwritingLocalData) {
+    auto app = root / "program";
+    std::filesystem::create_directories(app);
+    input = app / "Data.json";
+    Write(R"({"Tools":[{"Name":"Editor","TargetPath":"%rp%\\edit.exe"}]})");
+    std::ofstream(app / "Poner.cfg") << "[Config]\nExecuteHide=0\nCurrentTab=Tools\n";
+    core::LauncherBackend backend(base, root / "working", nullptr, nullptr);
+    backend.SetAppDir(app);
+    std::string error;
+    ASSERT_TRUE(backend.Load(&error)) << error;
+    ASSERT_EQ(backend.Data().groups.size(), 1u);
+    EXPECT_EQ(backend.Data().groups.front().name, "Tools");
+    EXPECT_FALSE(backend.CurrentSettings().execute_hide);
+    EXPECT_EQ(backend.CurrentSettings().current_group, "Tools");
+    Write(R"({"Changed":[]})");
+    std::ofstream(app / "Poner.cfg") << "ExecuteHide=1\n";
+    core::LauncherBackend reopen(base, root / "working", nullptr, nullptr);
+    reopen.SetAppDir(app);
+    ASSERT_TRUE(reopen.Load(&error)) << error;
+    EXPECT_EQ(reopen.Data().groups.front().name, "Tools");
+    EXPECT_FALSE(reopen.CurrentSettings().execute_hide);
+}
+
+TEST_F(ImportTest, PreferLaunchDirectoryWithoutMixingInAnotherInstallSettings) {
+    auto app = root / "program";
+    std::filesystem::create_directories(app);
+    input = app / "Data.json";
+    Write(R"({"Other":[]})");
+    std::ofstream(app / "Poner.cfg") << "CurrentTab=Other\n";
+    input = root / "Data.json";
+    Write(R"({"Original":[]})");
+    core::LauncherBackend backend(base, root, nullptr, nullptr);
+    backend.SetAppDir(app);
+    std::string error;
+    ASSERT_TRUE(backend.Load(&error)) << error;
+    ASSERT_EQ(backend.Data().groups.size(), 1u);
+    EXPECT_EQ(backend.Data().groups.front().name, "Original");
+    EXPECT_FALSE(backend.CurrentSettings().current_group.has_value());
+}
+
 TEST_F(ImportTest, PreviewAndMergeKeepDistinctArgumentsAndLocalValues) {
     core::LauncherBackend backend(base, root / "legacy", nullptr, nullptr);
     std::string error;

@@ -81,6 +81,9 @@ constexpr UINT kFocusGroupDialogMsg = WM_APP + 0x1C;
 /// @brief 分组原地重命名编辑框的延迟聚焦（同上，等行 rect 摆好再创建原生 EDIT）。
 constexpr UINT kFocusGroupRenameMsg = WM_APP + 0x1D;
 
+// First show: group row rectangles become valid after layout, not during WM_CREATE.
+constexpr UINT kRevealGroupMsg = WM_APP + 0x1E;
+
 namespace timer {
 constexpr UINT_PTR kUiStateSave = 0x4E53;
 constexpr UINT_PTR kStatusToast = 0x4E55;

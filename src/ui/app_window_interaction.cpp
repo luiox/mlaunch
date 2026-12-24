@@ -313,7 +313,17 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
     }
 
     if (uMsg == WM_DWMCOMPOSITIONCHANGED) appui::EnableWindowShadow(m_hWnd);
-    if (uMsg == WM_SHOWWINDOW && wParam) first_show_pending_ = false;
+    if (uMsg == WM_SHOWWINDOW && wParam && first_show_pending_) {
+        first_show_pending_ = false;
+        ::PostMessageW(m_hWnd, launcher::constants::kRevealGroupMsg, 0, 0);
+    }
+    if (uMsg == launcher::constants::kRevealGroupMsg) {
+        ::UpdateWindow(m_hWnd);
+        if (groups_list_ && groups_list_->IsVisible() && groups_list_->GetCurSel() >= 0)
+            groups_list_->EnsureVisible(groups_list_->GetCurSel());
+        bHandled = TRUE;
+        return 0;
+    }
     if (HandleTrayMessage(uMsg, wParam, lParam)) {
         bHandled = TRUE;
         return 0;
@@ -768,6 +778,14 @@ LRESULT AppWindow::OnClose(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandl
     CloseSettingsDialog();
     CloseItemDialog();
     SaveUiState();
+    // Persist once on exit, not on every hover or keyboard selection.
+    auto saved = backend_.CurrentSettings();
+    if (!active_group_id_.empty() && !backend_.IsRecycleBinId(active_group_id_) &&
+        saved.current_group != active_group_id_ &&
+        std::find(group_ids_.begin(), group_ids_.end(), active_group_id_) != group_ids_.end()) {
+        saved.current_group = active_group_id_;
+        backend_.UpdateSettings(saved);
+    }
     PostQuitMessage(0);
     bHandled = FALSE;
     return 0;

@@ -78,6 +78,18 @@ bool LauncherBackend::Load(std::string* error) {
     std::error_code ec;
     std::filesystem::create_directories(base_dir_, ec);
 
+    // A shortcut can start in a different directory. Prefer the original launch
+    // directory, then try the executable's directory as a pair (data + cfg).
+    // Do not mix files from two installations or rescan on every startup.
+    auto source = legacy_root_;
+    if (!app_dir_.empty() && app_dir_ != source &&
+        (!std::filesystem::exists(data_path_, ec) || !std::filesystem::exists(settings_path_, ec)) &&
+        !std::filesystem::exists(source / "Data.json", ec) &&
+        !std::filesystem::exists(source / "Poner.cfg", ec) &&
+        std::filesystem::is_regular_file(app_dir_ / "Data.json", ec)) {
+        source = app_dir_;
+    }
+
     // 损坏/版本不兼容的统一恢复路径：备份原文件、移除、回退默认数据。
     auto recover_with_defaults = [&]() {
         if (!BackupCorruptedJson(data_path_)) {
@@ -160,7 +172,7 @@ bool LauncherBackend::Load(std::string* error) {
             }
         }
     } else {
-        const auto legacy_data_path = legacy_root_ / "Data.json";
+        const auto legacy_data_path = source / "Data.json";
         if (std::filesystem::exists(legacy_data_path)) {
             auto plan = BuildImportPlan(legacy_data_path, error);
             if (!plan) return false;
@@ -219,7 +231,7 @@ bool LauncherBackend::Load(std::string* error) {
             settings_.main_window_height = GetF64(root, "mainWindowHeight", 700.0);
         }
     } else {
-        const auto cfg = legacy_root_ / "Poner.cfg";
+        const auto cfg = source / "Poner.cfg";
         if (std::filesystem::exists(cfg)) {
             settings_ = ParsePonerCfg(cfg);
         }
