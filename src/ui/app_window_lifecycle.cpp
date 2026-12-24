@@ -237,6 +237,7 @@ void AppWindow::RegisterConfiguredHotkey() {
 }
 
 void AppWindow::SyncTray() {
+    if (!backend_.CurrentSettings().auto_hide) tray_.ResumeAutoHide();
     tray_.Sync(m_hWnd, backend_.CurrentSettings().tray_icon);
     if (!creating_window_ && !tray_.IsAvailable() && !hotkey_registered_ && !::IsWindowVisible(m_hWnd)) {
         ShowMainWindow();
@@ -249,7 +250,7 @@ void AppWindow::RemoveTray() {
 
 bool AppWindow::HandleTrayMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     LauncherTray::Action action = LauncherTray::Action::None;
-    if (!tray_.HandleMessage(message, wparam, lparam, &action)) return false;
+    if (!tray_.HandleMessage(message, wparam, lparam, auto_hide_, &action)) return false;
     if (action == LauncherTray::Action::Show) {
         ShowMainWindow();
     } else if (action == LauncherTray::Action::Settings) {

@@ -250,7 +250,7 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         return 0;
     }
 
-    if (uMsg == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE && auto_hide_
+    if (uMsg == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE && auto_hide_ && !tray_.AutoHidePaused()
         && (hotkey_registered_ || tray_.IsAvailable())
         && ::IsWindowVisible(m_hWnd) && !::IsIconic(m_hWnd)) {
         // 失焦自动隐藏：新激活窗口属于本线程（设置/编辑弹窗、确认框、

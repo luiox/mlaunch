@@ -82,6 +82,10 @@ bool LauncherSearch::Refresh(const LauncherData& data) {
             const auto& alias = item.alias;
             if (index >= entries_.size()) { entries_.emplace_back(); changed = true; }
             auto& e = entries_[index++];
+            if (e.launches != item.launch_count) {
+                changed = true;
+                e.launches = item.launch_count;
+            }
             if (e.group_id != group.id || e.item_id != item.id || e.name != item.name || e.alias != alias ||
                 e.location.group_index != g || e.location.item_index != i) {
                 changed = true;
@@ -103,19 +107,20 @@ const std::vector<SearchResult>& LauncherSearch::Search(const LauncherData& data
     if (!changed && has_query_ && q == last_query_) return results_;
     last_query_ = q; has_query_ = true; results_.clear();
     if (q.empty()) return results_;
-    struct Ranked { SearchResult location; int score; };
+    struct Ranked { SearchResult location; int score; std::uint64_t launches; };
     std::vector<Ranked> ranked;
     const bool ascii = std::all_of(q.begin(), q.end(), [](unsigned char c) { return c < 128; });
     for (const auto& e : entries_) {
-        // Every direct name match ranks above transliteration and alias matches.
-        int score = Match(e.lower_name, q, ascii);
-        int initials = std::min(Match(e.initials, q, false), Match(e.word_initials, q, false));
-        if (initials < 100) score = std::min(score, 10 + initials);
-        int alias = Match(e.lower_alias, q, ascii);
-        if (alias < 100) score = std::min(score, 20 + alias);
-        if (score < 100) ranked.push_back({e.location, score});
+        // Match quality first; prefer a name over an alias over initials on a tie.
+        const int name = Match(e.lower_name, q, ascii);
+        const int initials = std::min(Match(e.initials, q, false), Match(e.word_initials, q, false));
+        const int alias = Match(e.lower_alias, q, ascii);
+        const int score = std::min({3 * name, 3 * alias + 1, 3 * initials + 2});
+        if (score < 100) ranked.push_back({e.location, score, e.launches});
     }
-    std::stable_sort(ranked.begin(), ranked.end(), [](const Ranked& a, const Ranked& b) { return a.score < b.score; });
+    std::stable_sort(ranked.begin(), ranked.end(), [](const Ranked& a, const Ranked& b) {
+        return a.score != b.score ? a.score < b.score : a.launches > b.launches;
+    });
     for (const auto& row : ranked) results_.push_back(row.location);
     return results_;
 }

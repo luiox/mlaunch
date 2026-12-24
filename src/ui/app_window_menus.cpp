@@ -29,6 +29,31 @@ struct PreviewDialog {
     const wchar_t* confirm;
     const wchar_t* alternative = nullptr;
 
+    // At high scaling, keep confirmation buttons inside the owner's work area.
+    static void FitToScreen(HWND dialog) {
+        MONITORINFO monitor{sizeof(monitor)};
+        HWND owner = ::GetWindow(dialog, GW_OWNER);
+        if (!::GetMonitorInfoW(::MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &monitor)) return;
+        const RECT area = monitor.rcWork;
+        RECT bounds{};
+        ::GetWindowRect(dialog, &bounds);
+        const int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
+        const int dx = (std::max)(0L, width - (area.right - area.left));
+        const int dy = (std::max)(0L, height - (area.bottom - area.top));
+        if (!dx && !dy) return;
+        ::SetWindowPos(dialog, nullptr, (area.left + area.right - width + dx) / 2,
+                       (area.top + area.bottom - height + dy) / 2, width - dx, height - dy, SWP_NOZORDER);
+        for (int id : {IDC_SUMMARY, IDC_DETAILS, IDOK, IDC_SECONDARY, IDCANCEL}) {
+            HWND child = ::GetDlgItem(dialog, id);
+            RECT r{};
+            ::GetWindowRect(child, &r);
+            ::MapWindowPoints(nullptr, dialog, reinterpret_cast<POINT*>(&r), 2);
+            const bool button = id != IDC_SUMMARY && id != IDC_DETAILS;
+            ::MoveWindow(child, r.left - (button ? dx : 0), r.top - (button ? dy : 0),
+                         r.right - r.left - (button ? 0 : dx), r.bottom - r.top - (id == IDC_DETAILS ? dy : 0), TRUE);
+        }
+    }
+
     static INT_PTR CALLBACK Proc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
         if (msg == WM_INITDIALOG) {
             auto& view = *reinterpret_cast<const PreviewDialog*>(lp);
@@ -45,6 +70,7 @@ struct PreviewDialog {
                 ::ShowWindow(::GetDlgItem(dialog, IDC_SECONDARY), SW_HIDE);
                 ::SetWindowPos(::GetDlgItem(dialog, IDOK), nullptr, rc.left, rc.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
             }
+            FitToScreen(dialog);
             ::SetFocus(::GetDlgItem(dialog, IDCANCEL));
             return FALSE;
         }
@@ -969,6 +995,7 @@ void AppWindow::ToggleAutoHide() {
         status_.Error("保存设置失败：" + error);
         return;
     }
+    tray_.ResumeAutoHide();
     auto_hide_ = next.auto_hide;
     status_.Info(auto_hide_ ? "自动隐藏已开启（失焦隐藏，热键或托盘唤回）" : "自动隐藏已关闭");
 }

@@ -34,6 +34,19 @@ TEST(LauncherSearch, PinyinAndEnglish) {
     EXPECT_EQ(rows[2].item_index, 3u);
     EXPECT_FALSE(search.Search(data, "vsde").empty());
 }
+TEST(LauncherSearch, ExactAliasBeatsFuzzyNameAndFrequencyBreaksTiesWithoutReorderingData) {
+    auto data = Data();
+    auto& items = data.groups[0].items;
+    items[0].alias = "vsc";
+    core::LauncherSearch search;
+    const auto& first = search.Search(data, "vsc");
+    ASSERT_EQ(first.size(), 4u);
+    EXPECT_EQ(first[0].item_index, 4u);
+    EXPECT_EQ(first[2].item_index, 0u);
+    items[5].launch_count = 20;
+    EXPECT_EQ(search.Search(data, "vsc")[0].item_index, 5u);
+    EXPECT_EQ(items[4].id, "exact");
+}
 TEST(LauncherSearch, AliasRefreshesEvenWhenQueryIsUnchanged) {
     auto data = Data();
     core::LauncherSearch search;

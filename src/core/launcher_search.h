@@ -20,6 +20,7 @@ public:
 private:
     struct Entry {
         SearchResult location;
+        std::uint64_t launches = 0;
         std::string group_id, item_id, name, alias, initials, word_initials, lower_name, lower_alias;
     };
     std::vector<Entry> entries_;

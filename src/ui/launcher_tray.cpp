@@ -9,6 +9,7 @@ constexpr UINT kTrayId = 1;
 constexpr UINT kShow = 1;
 constexpr UINT kSettings = 2;
 constexpr UINT kExit = 3;
+constexpr UINT kPause = 4;
 
 NOTIFYICONDATAW IconData(HWND owner) {
     NOTIFYICONDATAW data{};
@@ -47,9 +48,10 @@ void LauncherTray::Remove() {
     }
     available_ = false;
     enabled_ = false;
+    paused_ = false;
 }
 
-bool LauncherTray::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam, Action* action) {
+bool LauncherTray::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam, bool auto_hide, Action* action) {
     if (action) *action = Action::None;
     if (taskbar_created_ && message == taskbar_created_) {
         available_ = false;
@@ -64,6 +66,7 @@ bool LauncherTray::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam, Act
         HMENU menu = ::CreatePopupMenu();
         if (!menu) return true;
         ::AppendMenuW(menu, MF_STRING, kShow, L"显示");
+        if (auto_hide) ::AppendMenuW(menu, MF_STRING | (paused_ ? MF_CHECKED : 0), kPause, L"暂停自动隐藏");
         ::AppendMenuW(menu, MF_STRING, kSettings, L"设置");
         ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         ::AppendMenuW(menu, MF_STRING, kExit, L"退出");
@@ -74,6 +77,7 @@ bool LauncherTray::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam, Act
                                                point.x, point.y, 0, owner_, nullptr);
         ::DestroyMenu(menu);
         ::PostMessageW(owner_, WM_NULL, 0, 0);
+        if (command == kPause) paused_ = !paused_;
         if (action && command == kShow) *action = Action::Show;
         if (action && command == kSettings) *action = Action::Settings;
         if (action && command == kExit) *action = Action::Exit;
