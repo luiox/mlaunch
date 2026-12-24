@@ -1393,3 +1393,35 @@ TEST(BackendTest, LegacyLockAndIndependentAppearanceSettings) {
     EXPECT_EQ(saved.icon_size, 32);
     EXPECT_EQ(saved.list_density, 2);
 }
+
+TEST(BackendTest, InteractionSettingsUseSafeDefaultsAndRoundTrip) {
+    const auto base = MakeTempDir("interaction");
+    WriteText(base / "nassistant.settings.json",
+        R"({"hoverDelayMs":1,"fontSize":80,"opacityPercent":0,"theme":9,"searchEngine":-1})");
+    core::LauncherBackend b(base, base / "legacy", nullptr, nullptr);
+    std::string error;
+    ASSERT_TRUE(b.Load(&error)) << error;
+    auto s = b.CurrentSettings();
+    EXPECT_FALSE(s.command_mode || s.groups_on_right || s.snap_edges);
+    EXPECT_EQ(s.hover_delay_ms, 0);
+    EXPECT_EQ(s.font_size, 14);
+    EXPECT_EQ(s.opacity_percent, 100);
+    EXPECT_EQ(s.theme, 0);
+    EXPECT_EQ(s.search_engine, 0);
+    s.groups_on_right = s.snap_edges = s.command_mode = true;
+    s.font_size = 16;
+    s.opacity_percent = 90;
+    s.hover_delay_ms = 350;
+    s.theme = 2;
+    s.search_engine = 1;
+    ASSERT_TRUE(b.UpdateSettings(s, &error)) << error;
+    core::LauncherBackend reopened(base, base / "legacy", nullptr, nullptr);
+    ASSERT_TRUE(reopened.Load(&error)) << error;
+    const auto& saved = reopened.CurrentSettings();
+    EXPECT_TRUE(saved.command_mode && saved.groups_on_right && saved.snap_edges);
+    EXPECT_EQ(saved.hover_delay_ms, 350);
+    EXPECT_EQ(saved.font_size, 16);
+    EXPECT_EQ(saved.opacity_percent, 90);
+    EXPECT_EQ(saved.theme, 2);
+    EXPECT_EQ(saved.search_engine, 1);
+}

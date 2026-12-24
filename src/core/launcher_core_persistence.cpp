@@ -14,6 +14,11 @@ void NormalizeAppearance(Settings& settings) {
     settings.locked = settings.lock_position && settings.lock_size && settings.lock_order;
     if (settings.icon_size != 16 && settings.icon_size != 20 && settings.icon_size != 24 && settings.icon_size != 32)
         settings.icon_size = 20;
+    if (settings.hover_delay_ms < 100 || settings.hover_delay_ms > 1500) settings.hover_delay_ms = 0;
+    if (settings.font_size != 12 && settings.font_size != 16) settings.font_size = 14;
+    if (settings.opacity_percent != 80 && settings.opacity_percent != 90) settings.opacity_percent = 100;
+    if (settings.theme < 0 || settings.theme > 2) settings.theme = 0;
+    if (settings.search_engine < 0 || settings.search_engine > 2) settings.search_engine = 0;
     settings.list_density = std::clamp(settings.list_density, 0, 2);
 }
 } // namespace
@@ -185,6 +190,14 @@ bool LauncherBackend::Load(std::string* error) {
             settings_.lock_position = GetBool(root, "lockPosition", legacy_lock);
             settings_.lock_size = GetBool(root, "lockSize", legacy_lock);
             settings_.lock_order = GetBool(root, "lockOrder", legacy_lock);
+            settings_.groups_on_right = GetBool(root, "groupsOnRight", false);
+            settings_.hover_delay_ms = GetInt(root, "hoverDelayMs", 0);
+            settings_.snap_edges = GetBool(root, "snapEdges", false);
+            settings_.font_size = GetInt(root, "fontSize", 14);
+            settings_.opacity_percent = GetInt(root, "opacityPercent", 100);
+            settings_.theme = GetInt(root, "theme", 0);
+            settings_.command_mode = GetBool(root, "commandMode", false);
+            settings_.search_engine = GetInt(root, "searchEngine", 0);
             settings_.icon_size = GetInt(root, "iconSize", 20);
             settings_.list_density = GetInt(root, "listDensity", 1);
             NormalizeAppearance(settings_);
@@ -275,6 +288,14 @@ bool LauncherBackend::SaveSettings(std::string* error) const {
     SetBool(root, arena, "lockPosition", settings_.lock_position);
     SetBool(root, arena, "lockSize", settings_.lock_size);
     SetBool(root, arena, "lockOrder", settings_.lock_order);
+    SetBool(root, arena, "groupsOnRight", settings_.groups_on_right);
+    SetInt(root, arena, "hoverDelayMs", settings_.hover_delay_ms);
+    SetBool(root, arena, "snapEdges", settings_.snap_edges);
+    SetInt(root, arena, "fontSize", settings_.font_size);
+    SetInt(root, arena, "opacityPercent", settings_.opacity_percent);
+    SetInt(root, arena, "theme", settings_.theme);
+    SetBool(root, arena, "commandMode", settings_.command_mode);
+    SetInt(root, arena, "searchEngine", settings_.search_engine);
     SetInt(root, arena, "iconSize", settings_.icon_size);
     SetInt(root, arena, "listDensity", settings_.list_density);
     SetBool(root, arena, "autoHide", settings_.auto_hide);

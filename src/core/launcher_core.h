@@ -75,6 +75,15 @@ struct Settings {
     bool lock_position = false;
     bool lock_size = false;
     bool lock_order = false;
+    // Zero delay disables hover switching. Command execution is opt-in.
+    bool groups_on_right = false;
+    int hover_delay_ms = 0;
+    bool snap_edges = false;
+    int font_size = 14;
+    int opacity_percent = 100;
+    int theme = 0;
+    bool command_mode = false;
+    int search_engine = 0;
     int icon_size = 20;
     int list_density = 1; // compact / standard / roomy
     /// 失焦自动隐藏：窗口失去激活（且非自家弹窗获焦）时隐藏，热键唤回。
