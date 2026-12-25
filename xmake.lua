@@ -34,7 +34,6 @@ set_config("with_demo", false)
 set_config("with_tests", false)
 
 includes("third_party/libca")
-includes("third_party/micon")
 
 -- 纯 CRUD 核心：数据模型、JSON 持久化、备份轮转、journal、软删除/撤销。
 -- 不依赖 DuiLib / shell32 / ole32，可被 core_tests 独立链接测试。
@@ -67,12 +66,10 @@ target("mlaunch")
     if is_mode("debug") then
         set_symbols("debug")
         set_optimize("none")
-        add_deps("micon_dynamic")
         -- 仅 Debug 构建启用控制台输出（main.cpp 据此决定是否 AllocConsole）。
         add_defines("MLAUNCH_DEV_CONSOLE")
     else
         set_optimize("faster")
-        add_deps("micon_embed")
     end
 
     add_defines("UNICODE", "_UNICODE", "WIN32", "_WINDOWS", "UILIB_STATIC")
@@ -101,13 +98,7 @@ target("mlaunch")
         add_ldflags("/SUBSYSTEM:WINDOWS,5.01", {force = true})
     end
 
-    add_syslinks("user32", "gdi32", "comctl32", "comdlg32", "ole32", "oleaut32", "imm32", "winmm", "version", "uxtheme", "shell32", "advapi32", "dwmapi")
-
-    after_build(function (target)
-        if is_mode("debug") then
-            os.cp(path.join(os.scriptdir(), "third_party", "micon", "icons"), path.join(target:targetdir(), "icons"))
-        end
-    end)
+    add_syslinks("user32", "gdi32", "gdiplus", "comctl32", "comdlg32", "ole32", "oleaut32", "imm32", "winmm", "version", "uxtheme", "shell32", "advapi32", "dwmapi")
 
 -- 纯核心测试：不链接 DuiLib / shell32 / ole32，注入 fake 执行器。
 target("core_tests")

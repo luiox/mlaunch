@@ -1,5 +1,6 @@
 #include "ui_controls.h"
 #include <algorithm>
+#include <gdiplus.h>
 
 using namespace DuiLib;
 
@@ -120,7 +121,7 @@ void CheckBoxUI::PaintStatusImage(DuiLib::UIRender* pRender) {
     }
 }
 
-IconButtonUI::IconButtonUI() {
+IconButtonUI::IconButtonUI(Glyph glyph) : glyph_(glyph) {
     const Theme& theme = GetTheme();
     SetText(_T(""));
     // 三个顶栏按钮统一等大正方形，常态透明，悬停才显示灰底。
@@ -132,10 +133,43 @@ IconButtonUI::IconButtonUI() {
     SetAttribute(_T("bordersize"), theme.border_zero);
 }
 
-void IconButtonUI::SetSvgImage(const CDuiString& image_attr) {
-    SetAttribute(_T("normalimage"), image_attr.GetData());
-    SetAttribute(_T("hotimage"), image_attr.GetData());
-    SetAttribute(_T("pushedimage"), image_attr.GetData());
+void IconButtonUI::PaintStatusImage(UIRender* render) {
+    ButtonUI::PaintStatusImage(render);
+    DrawGlyph(render, IsHotState() || IsPushedState() ? 0xFF20262D : 0xFF4C545E);
+}
+
+void IconButtonUI::DrawGlyph(UIRender* render, DWORD color) {
+    // Work in device pixels. Snap the horizontal bars to whole pixels; smooth
+    // only the curves and diagonals, with no intermediate scaled bitmap.
+    auto* dpi = m_pManager->GetDPIObj();
+    const int x = (m_rcItem.left + m_rcItem.right) / 2;
+    const int y = (m_rcItem.top + m_rcItem.bottom) / 2;
+    const float scale = dpi->GetDPI() / 96.0f;
+    if (glyph_ == Glyph::Menu) {
+        const int half = ::MulDiv(7, dpi->GetDPI(), 96);
+        const int stroke = ::MulDiv(2, dpi->GetDPI(), 96);
+        const int step = ::MulDiv(5, dpi->GetDPI(), 96);
+        for (int i = -1; i <= 1; ++i) {
+            const int top = y + i * step - stroke / 2;
+            render->DrawColor(CDuiRect(x - half, top, x + half, top + stroke), CDuiSize(0, 0), color);
+        }
+        return;
+    }
+    // The Win32 paint manager owns GDI+ startup/shutdown.
+    Gdiplus::Graphics graphics(render->GetDC());
+    graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    graphics.TranslateTransform(static_cast<float>(x), static_cast<float>(y));
+    graphics.ScaleTransform(scale, scale);
+    Gdiplus::Pen pen(Gdiplus::Color(color), 2.0f);
+    pen.SetLineCap(Gdiplus::LineCapRound, Gdiplus::LineCapRound, Gdiplus::DashCapFlat);
+    if (glyph_ == Glyph::Close) {
+        graphics.DrawLine(&pen, -5.0f, -5.0f, 5.0f, 5.0f);
+        graphics.DrawLine(&pen, -5.0f, 5.0f, 5.0f, -5.0f);
+    } else {
+        graphics.DrawEllipse(&pen, -6.0f, -6.0f, 10.0f, 10.0f);
+        graphics.DrawLine(&pen, 2.6f, 2.6f, 6.0f, 6.0f);
+    }
 }
 
 GroupListUI::GroupListUI() {

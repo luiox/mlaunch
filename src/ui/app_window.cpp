@@ -82,8 +82,6 @@ AppWindow::AppWindow(std::filesystem::path legacy_root)
     : launch_executor_(),
       shortcut_resolver_(),
       backend_(appwin::GetAppBaseDir(), std::move(legacy_root), &launch_executor_, &shortcut_resolver_),
-      icon_manager_(appwin::GetAppBaseDir()),
-      ui_builder_(*this),
       list_controller_(*this),
       search_controller_(*this),
       dialog_manager_(*this) {
@@ -289,7 +287,7 @@ bool AppWindow::IsActiveGroupRecycleBin() const {
 }
 
 CControlUI* AppWindow::BuildRootUi() {
-    return ui_builder_.BuildRootUi();
+    return UiBuilder::BuildRootUi();
 }
 
 LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) {
@@ -908,7 +906,17 @@ void AppWindow::ApplyDefaultWindowSize(bool center) {
 }
 
 std::string AppWindow::IconSourceForItem(const core::LaunchItem& item) const {
-    return icon_manager_.ParseItemIconSource(item);
+    const std::string& raw = item.icon_location.empty() ? item.target_path : item.icon_location;
+    static const auto app_dir = core::portable_path::ExecutableDirectory();
+    // A comma is legal in a file name. Only strip a numeric icon resource suffix.
+    auto comma = raw.rfind(',');
+    if (comma != std::string::npos) {
+        auto start = comma + 1;
+        if (start < raw.size() && raw[start] == '-') ++start;
+        if (start == raw.size() || raw.find_first_not_of("0123456789", start) != std::string::npos)
+            comma = std::string::npos;
+    }
+    return core::portable_path::Expand(raw.substr(0, comma), app_dir);
 }
 
 std::string AppWindow::GenerateNewGroupName() const {

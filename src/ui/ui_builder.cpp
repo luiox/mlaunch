@@ -1,17 +1,11 @@
 #include "ui_builder.h"
 
-#include "app_window.h"
-#include "file_icon_control.h"
-#include "icon_manager.h"
 #include "ui_controls.h"
 #include "popup_window.h"
 
 using namespace DuiLib;
 
-UiBuilder::UiBuilder(AppWindow& owner)
-    : owner_(owner) {}
-
-CControlUI* UiBuilder::BuildRootUi() const {
+CControlUI* UiBuilder::BuildRootUi() {
     auto* root = new appui::FramedLayout<CVerticalLayoutUI>();
     root->SetAttribute(_T("bkcolor"), _T("0xFFFFFFFF"));
     root->SetAttribute(_T("inset"), _T("0,0,0,0"));
@@ -26,29 +20,16 @@ CControlUI* UiBuilder::BuildRootUi() const {
     title->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     topBar->Add(title);
 
-    auto* searchBtn = new appui::IconButtonUI();
-    searchBtn->SetName(_T("searchbtn"));
-    const auto search_icon = owner_.icon_manager_.ResolveTopBarIcon(icon::Icon::Search, icon::Icon::Search);
-    // 顶栏按钮 30x30，box_px 与按钮同尺寸保证图标居中；draw_px 对齐参考图墨迹比例。
-    const CDuiString search_img_n = owner_.icon_manager_.MakeSvgImageAttr(search_icon, 16, 30);
-    searchBtn->SetSvgImage(search_img_n);
-    topBar->Add(searchBtn);
-
-    auto* menuBtn = new appui::IconButtonUI();
-    menuBtn->SetName(_T("menubtn"));
-    const auto menu_icon = owner_.icon_manager_.ResolveTopBarIcon(icon::Icon::Menu, icon::Icon::Menu);
-    const CDuiString menu_img_n = owner_.icon_manager_.MakeSvgImageAttr(menu_icon, 16, 30);
-    menuBtn->SetSvgImage(menu_img_n);
-    topBar->Add(menuBtn);
-
-    auto* closeBtn = new appui::IconButtonUI();
-    closeBtn->SetName(_T("closebtn"));
-    const auto close_icon = owner_.icon_manager_.ResolveTopBarIcon(icon::Icon::Close, icon::Icon::Clear);
-    // Material close 的 glyph 只占 viewBox 13/24，放大到 20px 让墨迹 ≈10px 对齐参考图。
-    const CDuiString exit_img_n = owner_.icon_manager_.MakeSvgImageAttr(close_icon, 20, 30);
-    closeBtn->SetSvgImage(exit_img_n);
-    topBar->Add(closeBtn);
-
+    using Glyph = appui::IconButtonUI::Glyph;
+    const auto add_button = [topBar](Glyph glyph, LPCTSTR name, LPCTSTR tip) {
+        auto* button = new appui::IconButtonUI(glyph);
+        button->SetName(name);
+        button->SetToolTip(tip);
+        topBar->Add(button);
+    };
+    add_button(Glyph::Search, _T("searchbtn"), _T("搜索"));
+    add_button(Glyph::Menu, _T("menubtn"), _T("菜单"));
+    add_button(Glyph::Close, _T("closebtn"), _T("关闭"));
     root->Add(topBar);
 
     auto* searchBar = new CHorizontalLayoutUI();

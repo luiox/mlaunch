@@ -101,7 +101,7 @@ xmake run core_tests
 
 - [DuiLib_DuiEditor](https://github.com/luiox/DuiLib_DuiEditor)（独立仓库或 xmake 包）— UI 框架
 - [libca](https://github.com/luiox/libca)（submodule）— JSON 读写（`libca_json`）等基础库
-- [micon](https://github.com/luiox/micon)（submodule）— 统一风格 SVG 图标库（顶栏图标资产）
+- 顶栏与弹窗按钮按当前 DPI 直接绘制，不再依赖磁盘 SVG 缓存。
 - gtest — 测试框架
 
 ## 架构说明

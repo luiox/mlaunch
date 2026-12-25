@@ -94,7 +94,7 @@ void ListController::RenderItems() {
         auto* icon = new FileIconControl();
         icon->SetFixedWidth(icon_size);
         icon->SetFixedHeight(icon_size);
-        icon->SetIconPath(launcher::util::Utf8ToWide(owner_.icon_manager_.ParseItemIconSource(item)));
+        icon->SetIconPath(launcher::util::Utf8ToWide(owner_.IconSourceForItem(item)));
         row->Add(icon);
 
         auto* name = new CLabelUI();

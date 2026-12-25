@@ -6,16 +6,13 @@
 namespace appui {
 using namespace DuiLib;
 namespace {
-class CloseButton final : public ButtonUI {
+class CloseButton final : public IconButtonUI {
+public:
+    CloseButton() : IconButtonUI(Glyph::Close) { SetFixedHeight(0); }
+
     void PaintStatusImage(UIRender* render) override {
         ButtonUI::PaintStatusImage(render);
-        const int x = (m_rcItem.left + m_rcItem.right) / 2;
-        const int y = (m_rcItem.top + m_rcItem.bottom) / 2;
-        const int radius = m_pManager->GetDPIObj()->ScaleInt(5);
-        const int stroke = m_pManager->GetDPIObj()->ScaleInt(1);
-        const DWORD ink = IsHotState() || IsPushedState() ? 0xFFFFFFFF : 0xFF5B6570;
-        render->DrawLine(x - radius, y - radius, x + radius, y + radius, stroke, ink);
-        render->DrawLine(x - radius, y + radius, x + radius, y - radius, stroke, ink);
+        DrawGlyph(render, IsHotState() || IsPushedState() ? 0xFFFFFFFF : 0xFF4C545E);
     }
 };
 } // namespace

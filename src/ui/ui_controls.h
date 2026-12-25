@@ -76,9 +76,16 @@ private:
 
 class IconButtonUI : public ButtonUI {
 public:
-    IconButtonUI();
+    enum class Glyph { Search, Menu, Close };
+    explicit IconButtonUI(Glyph glyph);
     LPCTSTR GetClass() const override { return _T("AppIconButton"); }
-    void SetSvgImage(const DuiLib::CDuiString& image_attr);
+
+protected:
+    void PaintStatusImage(DuiLib::UIRender* render) override;
+    void DrawGlyph(DuiLib::UIRender* render, DWORD color);
+
+private:
+    Glyph glyph_;
 };
 
 class GroupListUI : public DuiLib::CListUI {

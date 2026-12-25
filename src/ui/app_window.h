@@ -8,15 +8,12 @@
 #include "launcher_core.h"
 #include "launcher_tray.h"
 #include "dialog_manager.h"
-#include "icon_manager.h"
 #include "list_controller.h"
 #include "search_controller.h"
 #include "shell_services.h"
 #include "status_presenter.h"
-#include "ui_builder.h"
 #include "ui_controls.h"
 
-class UiBuilder;
 class ListController;
 class SearchController;
 class DialogManager;
@@ -66,7 +63,6 @@ protected:
     DuiLib::CControlUI* CreateControl(LPCTSTR pstrClass) override { return nullptr; }
 
 private:
-    friend class UiBuilder;
     friend class ListController;
     friend class SearchController;
     friend class DialogManager;
@@ -175,9 +171,7 @@ private:
     core::ShellShortcutResolver shortcut_resolver_;
 
     core::LauncherBackend backend_;
-    IconManager icon_manager_;
     StatusPresenter status_;
-    UiBuilder ui_builder_;
     ListController list_controller_;
     SearchController search_controller_;
     DialogManager dialog_manager_;
