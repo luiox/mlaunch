@@ -144,12 +144,13 @@ private:
     void ToggleMainWindowVisibility();
     void RequestExit();
     bool exit_requested_ = false;
-    bool closed_to_tray_ = false;
+    bool hidden_to_tray_ = false;
     void SyncTray();
     void RemoveTray();
     bool HandleTrayMessage(UINT message, WPARAM wparam, LPARAM lparam);
     void ShowMainWindow();
     void HideOrMinimize();
+    void MinimizeWindow(bool to_tray);
 
     std::wstring PickJsonFilePath() const;
     std::wstring PickSaveJsonFilePath() const;

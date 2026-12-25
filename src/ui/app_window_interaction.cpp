@@ -316,10 +316,10 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
     }
 
     if (uMsg == WM_DWMCOMPOSITIONCHANGED) appui::EnableWindowShadow(m_hWnd);
-    if (uMsg == WM_WINDOWPOSCHANGED && closed_to_tray_ && lParam &&
+    if (uMsg == WM_WINDOWPOSCHANGED && hidden_to_tray_ && lParam &&
         (reinterpret_cast<const WINDOWPOS*>(lParam)->flags & SWP_SHOWWINDOW)) {
         // Includes restores by hotkey and by starting a second instance.
-        closed_to_tray_ = false;
+        hidden_to_tray_ = false;
         if (!backend_.CurrentSettings().tray_icon) RemoveTray();
     }
     if (uMsg == WM_SHOWWINDOW && wParam) status_.ResumeError();
@@ -774,20 +774,23 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
     return 0;
 }
 
+void AppWindow::MinimizeWindow(bool to_tray) {
+    hidden_to_tray_ = appui::CanHideToTray(to_tray, [this] { return tray_.EnsureAvailable(m_hWnd); });
+    if (hidden_to_tray_) {
+        ::ShowWindow(m_hWnd, SW_HIDE);
+        return;
+    }
+    if (to_tray) {
+        if (!backend_.CurrentSettings().tray_icon) RemoveTray();
+        status_.Error("托盘图标不可用，已改为最小化到任务栏");
+    }
+    ::ShowWindow(m_hWnd, ::IsWindowVisible(m_hWnd) ? SW_MINIMIZE : SW_SHOWMINNOACTIVE);
+}
+
 LRESULT AppWindow::OnClose(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) {
-    const auto action = appui::ResolveClose(backend_.CurrentSettings().close_minimize, exit_requested_,
-                                           [this] { return tray_.EnsureForClose(m_hWnd); });
-    if (action != appui::CloseAction::Exit) {
+    if (appui::ShouldCloseToTray(backend_.CurrentSettings().close_minimize, exit_requested_)) {
         bHandled = TRUE;
-        closed_to_tray_ = action == appui::CloseAction::Tray;
-        if (closed_to_tray_) {
-            ::ShowWindow(m_hWnd, SW_HIDE);
-        } else {
-            // Never hide solely behind a keyboard shortcut after a close.
-            if (!backend_.CurrentSettings().tray_icon) RemoveTray();
-            status_.Error("托盘图标不可用，已改为最小化到任务栏");
-            ::ShowWindow(m_hWnd, ::IsWindowVisible(m_hWnd) ? SW_MINIMIZE : SW_SHOWMINNOACTIVE);
-        }
+        MinimizeWindow(true);
         return 0;
     }
     auto_hide_ = false;

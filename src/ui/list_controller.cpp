@@ -68,7 +68,7 @@ void ListController::RenderGroups() {
     std::sort(groups.begin(), groups.end(), [](const core::Group* lhs, const core::Group* rhs) {
         return lhs->order < rhs->order;
     });
-    if (recycle_bin != nullptr) {
+    if (recycle_bin && owner_.backend_.CurrentSettings().show_recycle_bin) {
         groups.push_back(recycle_bin);
     }
 

@@ -211,10 +211,8 @@ void AppWindow::LaunchSelectedItem() {
     // normal rows here also discards the selection inside the click handler.
     if (search_mode_ && error.empty()) search_controller_.HandleInputChanged();
 
-    // 对齐 VB6 原版行为：执行成功后主窗口最小化（进任务栏，可点击还原），而非隐藏。
-    if (backend_.CurrentSettings().execute_hide) {
-        ::ShowWindow(m_hWnd, SW_MINIMIZE);
-    }
+    const auto& settings = backend_.CurrentSettings();
+    if (settings.execute_hide) MinimizeWindow(settings.execute_to_tray);
 }
 
 void AppWindow::DeleteSelectedItem() {
@@ -844,11 +842,20 @@ void AppWindow::ApplySettings(const core::Settings& previous) {
     if (search_mode_ && (previous.command_mode != next.command_mode || previous.search_engine != next.search_engine))
         search_controller_.HandleInputChanged();
     ApplyAppearance(&previous);
-    if (previous.icon_size != next.icon_size || previous.list_density != next.list_density ||
-        previous.font_size != next.font_size || previous.theme != next.theme) {
+    const bool restyle = previous.icon_size != next.icon_size || previous.list_density != next.list_density ||
+                         previous.font_size != next.font_size || previous.theme != next.theme;
+    const bool leave_bin = !next.show_recycle_bin && backend_.IsRecycleBinId(active_group_id_);
+    if (restyle || previous.show_recycle_bin != next.show_recycle_bin) RenderGroups();
+    if (leave_bin) {
+        // Change the return group even during search, without discarding the search results.
+        active_group_id_ = group_ids_.empty() ? std::string{} : group_ids_.front();
+        if (!group_ids_.empty()) groups_list_->SelectItem(0, false);
+        if (!search_mode_) items_list_->ScrollAfterLayout(0);
+        ::PostMessageW(m_hWnd, launcher::constants::kRevealGroupMsg, 0, 0);
+    }
+    if (restyle || (leave_bin && !search_mode_)) {
         const auto selected_id = selected_item_id_;
         const auto selected_group = selected_item_group_id_;
-        RenderGroups();
         RenderItems();
         for (std::size_t i = 0; search_mode_ && i < item_ids_.size() && i < item_group_ids_.size(); ++i) {
             if (!selected_id.empty() && item_ids_[i] == selected_id && item_group_ids_[i] == selected_group) {

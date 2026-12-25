@@ -69,6 +69,7 @@ struct Settings {
     std::string hotkey = "Alt+1";
     std::string window_title = "Poner"; // UTF-8, at most 48 UTF-16 code units
     bool execute_hide = true;
+    bool execute_to_tray = false; // Only applies when execute_hide is enabled.
     bool show_notifications = true;
     bool confirm_reorder = true;
     /// 锁定布局：禁用窗口拖动/缩放、分隔条与列表拖拽重排。
@@ -98,6 +99,7 @@ struct Settings {
     /// 双击启动模式：单击仅选中、双击启动（默认单击启动，对齐 VB6）。
     bool double_click_launch = false;
     bool double_click_rename_group = false;
+    bool show_recycle_bin = true;
     bool auto_relative_paths = false;
     bool tray_icon = true;
     bool follow_cursor = false;

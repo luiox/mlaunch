@@ -52,10 +52,12 @@ private:
 
     DuiLib::CEditUI* title_input_ = nullptr;
     DuiLib::CEditUI* hotkey_input_ = nullptr;
-    appui::CheckBoxUI* hide_check_ = nullptr;
+    int after_launch_ = 0; // 0: no action, 1: taskbar, 2: tray
+    std::vector<appui::ButtonUI*> after_launch_buttons_;
     appui::CheckBoxUI* notifications_check_ = nullptr;
     appui::CheckBoxUI* confirm_reorder_check_ = nullptr;
     appui::CheckBoxUI* rename_group_check_ = nullptr;
+    appui::CheckBoxUI* recycle_bin_check_ = nullptr;
     appui::CheckBoxUI* autorun_check_ = nullptr;
     appui::CheckBoxUI* starthidden_check_ = nullptr;
     appui::CheckBoxUI* closemin_check_ = nullptr;

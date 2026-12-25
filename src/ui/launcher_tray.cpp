@@ -41,7 +41,7 @@ bool LauncherTray::Sync(HWND owner, bool enabled) {
     return available_;
 }
 
-bool LauncherTray::EnsureForClose(HWND owner) {
+bool LauncherTray::EnsureAvailable(HWND owner) {
     // Explorer may have discarded the icon before TaskbarCreated arrives.
     // Confirm that the callback still exists before removing the taskbar entry.
     if (available_ && owner == owner_) {

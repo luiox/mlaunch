@@ -14,19 +14,19 @@ TEST(AutoHide, OtherAppsHideOnlyAfterSettledFocusWithoutDrag) {
     EXPECT_TRUE(appui::HideAfterFocusLoss(L"OtherWindow", false));
 }
 
-TEST(CloseAction, DefaultCloseAndExplicitExitNeverCreateTrayIcons) {
-    int calls = 0;
-    auto ensure = [&] { ++calls; return true; };
-    EXPECT_EQ(appui::ResolveClose(false, false, ensure), appui::CloseAction::Exit);
-    EXPECT_EQ(appui::ResolveClose(false, true, ensure), appui::CloseAction::Exit);
-    EXPECT_EQ(appui::ResolveClose(true, true, ensure), appui::CloseAction::Exit);
-    EXPECT_EQ(calls, 0);
+TEST(CloseAction, DefaultCloseAndExplicitExitBypassMinimization) {
+    EXPECT_FALSE(appui::ShouldCloseToTray(false, false));
+    EXPECT_FALSE(appui::ShouldCloseToTray(false, true));
+    EXPECT_FALSE(appui::ShouldCloseToTray(true, true));
+    EXPECT_TRUE(appui::ShouldCloseToTray(true, false));
 }
 
-TEST(CloseAction, RecheckTheIconEachTimeAndFallBackToTheTaskbar) {
-    bool available = true;
-    auto ensure = [&] { return available; };
-    EXPECT_EQ(appui::ResolveClose(true, false, ensure), appui::CloseAction::Tray);
-    available = false;
-    EXPECT_EQ(appui::ResolveClose(true, false, ensure), appui::CloseAction::Taskbar);
+TEST(MinimizeAction, OnlyCheckTheIconWhenRequestedAndFallBackToTheTaskbar) {
+    int calls = 0;
+    auto ensure = [&] { return ++calls == 1; };
+    EXPECT_FALSE(appui::CanHideToTray(false, ensure));
+    EXPECT_EQ(calls, 0);
+    EXPECT_TRUE(appui::CanHideToTray(true, ensure));
+    EXPECT_FALSE(appui::CanHideToTray(true, ensure));
+    EXPECT_EQ(calls, 2);
 }

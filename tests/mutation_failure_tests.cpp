@@ -111,6 +111,25 @@ TEST_F(MutationFailureTest, DisableItemWithAliasedId) {
 TEST_F(MutationFailureTest, MoveItemWithAliasedIds) {
     FailAndVerify([&] { return backend->MoveItem(Group(source).id, Group(source).items[0].id, Group(target).id, &error); });
 }
+TEST_F(MutationFailureTest, HidingRecycleBinOnlyChangesPresentation) {
+    auto settings = backend->CurrentSettings();
+    EXPECT_TRUE(settings.show_recycle_bin);
+    settings.show_recycle_bin = false;
+    ASSERT_TRUE(backend->UpdateSettings(settings, &error)) << error;
+    ASSERT_TRUE(backend->DeleteItem(source, first, &error)) << error;
+    ASSERT_TRUE(backend->UndoLastDelete(&error)) << error;
+    EXPECT_EQ(Group(source).items.front().id, first);
+    ASSERT_TRUE(backend->DeleteItem(source, second, &error)) << error;
+    backend = std::make_unique<core::LauncherBackend>(base, base / L"legacy", nullptr, nullptr);
+    ASSERT_TRUE(backend->Load(&error)) << error;
+    EXPECT_FALSE(backend->CurrentSettings().show_recycle_bin);
+    settings.show_recycle_bin = true;
+    ASSERT_TRUE(backend->UpdateSettings(settings, &error)) << error;
+    const auto& bin = Group(core::kRecycleBinGroupId);
+    EXPECT_TRUE(bin.hidden);
+    ASSERT_EQ(bin.items.size(), 1u);
+    EXPECT_EQ(bin.items.front().id, second);
+}
 TEST_F(MutationFailureTest, SoftDeletePreservesPreviousUndoSnapshot) {
     ASSERT_TRUE(backend->DeleteItem(source, first, &error)) << error;
     FailAndVerify([&] { return backend->DeleteItem(Group(source).id, Group(source).items[0].id, &error); });
@@ -126,6 +145,60 @@ TEST_F(MutationFailureTest, UndoPreservesSnapshotOnFailure) {
     FailAndVerify([&] { return backend->UndoLastDelete(&error); });
     ASSERT_TRUE(backend->UndoLastDelete(&error)) << error;
     EXPECT_EQ(Group(source).items[0].id, first);
+}
+TEST_F(MutationFailureTest, FailedRestorePreservesBothListsAndUndo) {
+    ASSERT_TRUE(backend->DeleteItem(source, first, &error));
+    ASSERT_TRUE(backend->DeleteItem(source, second, &error));
+    FailAndVerify([&] {
+        const auto& bin = Group(core::kRecycleBinGroupId);
+        return backend->MoveItem(bin.id, bin.items.back().id, Group(target).id, &error);
+    });
+    ASSERT_TRUE(backend->UndoLastDelete(&error)) << error;
+    EXPECT_EQ(Group(source).items.front().id, second);
+    EXPECT_EQ(Group(core::kRecycleBinGroupId).items.front().id, first);
+}
+TEST_F(MutationFailureTest, RestoreOlderEntryPreservesLatestUndoAndMetadata) {
+    const auto existing = Add(target, "existing");
+    ASSERT_TRUE(backend->SetItemPinned(source, first, true, &error));
+    ASSERT_TRUE(backend->SetItemEnabled(source, first, false, &error));
+    ASSERT_TRUE(backend->DeleteItem(source, first, &error));
+    ASSERT_TRUE(backend->DeleteItem(source, second, &error));
+    const auto& bin = Group(core::kRecycleBinGroupId);
+    EXPECT_FALSE(backend->MoveItem(bin.id, first, bin.id, &error));
+    EXPECT_FALSE(backend->MoveItem(bin.id, first, "missing", &error));
+    EXPECT_FALSE(backend->MoveItem(bin.id, "missing", target, &error));
+    ASSERT_TRUE(backend->MoveItem(bin.id, bin.items.front().id, Group(target).id, &error)) << error;
+    ASSERT_TRUE(backend->UndoLastDelete(&error)) << error;
+    EXPECT_EQ(Group(source).items.front().id, second);
+    EXPECT_TRUE(bin.items.empty());
+    ASSERT_EQ(Group(target).items.size(), 2u);
+    EXPECT_EQ(Group(target).items.front().id, existing);
+    const auto& restored = Group(target).items.back();
+    EXPECT_EQ(restored.id, first);
+    EXPECT_EQ(restored.target_path, "first.exe");
+    EXPECT_TRUE(restored.pinned);
+    EXPECT_FALSE(restored.enabled);
+    EXPECT_NE(Read(base / "operations.log").find(" | restore_item | "), std::string::npos);
+}
+TEST_F(MutationFailureTest, RestoreLatestConsumesUndoAndSeparatorCanBeRestoredAfterRestart) {
+    ASSERT_TRUE(backend->DeleteItem(source, first, &error));
+    ASSERT_TRUE(backend->MoveItem(core::kRecycleBinGroupId, first, target, &error));
+    EXPECT_FALSE(backend->UndoLastDelete(&error));
+    EXPECT_EQ(error, "no deletion to undo");
+    core::ItemInput input;
+    input.name = "----PCB----";
+    input.item_type = "separator";
+    ASSERT_TRUE(backend->UpsertItem(source, input, &error)) << error;
+    const auto id = Group(source).items.back().id;
+    ASSERT_TRUE(backend->DeleteItem(source, id, &error));
+    backend = std::make_unique<core::LauncherBackend>(base, base / L"legacy", nullptr, nullptr);
+    ASSERT_TRUE(backend->Load(&error)) << error;
+    ASSERT_TRUE(backend->MoveItem(core::kRecycleBinGroupId, id, target, &error)) << error;
+    ASSERT_EQ(Group(target).items.size(), 2u);
+    EXPECT_EQ(Group(target).items.front().id, first);
+    EXPECT_EQ(Group(target).items.back().id, id);
+    EXPECT_EQ(Group(target).items.back().item_type, "separator");
+    EXPECT_EQ(Group(target).items.back().name, input.name);
 }
 TEST_F(MutationFailureTest, PurgePreservesUndoSnapshotOnFailure) {
     ASSERT_TRUE(backend->DeleteItem(source, first, &error)) << error;

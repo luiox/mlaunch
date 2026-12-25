@@ -312,16 +312,14 @@ void AppWindow::ShowGroupContextMenu(const POINT& screen_point) {
 
 void AppWindow::ShowItemContextMenu(const POINT& screen_point) {
     HMENU menu = CreatePopupMenu();
-    HMENU move_menu = nullptr;
     const auto& source_group = selected_item_group_id_.empty() ? active_group_id_ : selected_item_group_id_;
     const auto* selected_item = FindSelectedItem();
-    if (backend_.IsRecycleBinId(source_group)) {
-        if (!selected_item) { DestroyMenu(menu); return; }
-        AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemDelete, L"彻底删除");
-    } else if (!selected_item) {
+    const bool restoring = backend_.IsRecycleBinId(source_group);
+    if (!selected_item) {
+        if (restoring) { DestroyMenu(menu); return; }
         AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemAdd, L"添加项目");
         AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemNewSeparator, L"新建空白项…");
-    } else {
+    } else if (!restoring) {
         const bool separator = selected_item->item_type == "separator";
         if (!separator) {
             AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemRunAs, L"以管理员身份运行");
@@ -340,8 +338,10 @@ void AppWindow::ShowItemContextMenu(const POINT& screen_point) {
                         selected_item->enabled ? L"禁用条目" : L"启用条目");
         }
         AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemDelete, L"删除项目");
+    }
 
-        move_menu = CreatePopupMenu();
+    if (selected_item) {
+        HMENU move_menu = CreatePopupMenu();
         for (int i = 0; i < static_cast<int>(group_ids_.size()); ++i) {
             if (group_ids_[i] == source_group) {
                 continue;
@@ -354,10 +354,20 @@ void AppWindow::ShowItemContextMenu(const POINT& screen_point) {
                 }
             }
             if (group != nullptr && !group->hidden) {
-                AppendMenuW(move_menu, MF_STRING, launcher::constants::command::kItemMoveBase + static_cast<UINT>(i), launcher::util::Utf8ToWide(group->name).c_str());
+                auto label = launcher::util::Utf8ToWide(group->name);
+                // A literal ampersand is not a menu mnemonic (e.g. R&D).
+                for (std::size_t pos = 0; (pos = label.find(L'&', pos)) != std::wstring::npos; pos += 2)
+                    label.insert(pos, 1, L'&');
+                AppendMenuW(move_menu, MF_STRING, launcher::constants::command::kItemMoveBase + static_cast<UINT>(i), label.c_str());
             }
         }
-        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(move_menu), L"移动到分组");
+        if (GetMenuItemCount(move_menu) > 0) {
+            AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(move_menu), restoring ? L"恢复到" : L"移动到分组");
+            if (restoring) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        } else {
+            DestroyMenu(move_menu);
+        }
+        if (restoring) AppendMenuW(menu, MF_STRING, launcher::constants::command::kItemDelete, L"彻底删除…");
     }
 
     SetForegroundWindow(m_hWnd);
@@ -1020,15 +1030,16 @@ bool AppWindow::MoveSelectedItemToGroup(const std::string& target_group_id) {
         return false;
     }
 
+    const bool restoring = backend_.IsRecycleBinId(source_group_id);
     std::string error;
     if (!backend_.MoveItem(source_group_id, selected_item_id_, target_group_id, &error)) {
-        status_.Error("移动条目失败：" + error);
+        status_.Error((restoring ? "恢复条目失败：" : "移动条目失败：") + error);
         return false;
     }
 
-    RenderGroups();
+    if (restoring) RenderGroups(); // Refresh the bin count and stay here for the next restore.
     RenderItems();
-    status_.Info("条目已移动");
+    status_.Info(restoring ? "已恢复到所选分组" : "条目已移动");
     return true;
 }
 

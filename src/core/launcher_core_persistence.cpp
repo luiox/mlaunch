@@ -184,6 +184,7 @@ bool LauncherBackend::Load(std::string* error) {
         settings_.hotkey = GetStr(root, "hotkey", std::string("Alt+1"));
         settings_.window_title = GetStr(root, "windowTitle", std::string("Poner"));
         settings_.execute_hide = GetBool(root, "executeHide", true);
+        settings_.execute_to_tray = GetBool(root, "executeToTray", false);
         settings_.show_notifications = GetBool(root, "showNotifications", true);
         settings_.confirm_reorder = GetBool(root, "confirmReorder", true);
         const bool legacy_lock = GetBool(root, "locked", false);
@@ -210,6 +211,7 @@ bool LauncherBackend::Load(std::string* error) {
         settings_.follow_cursor = GetBool(root, "followCursor", false);
         settings_.double_click_launch = GetBool(root, "doubleClickLaunch", false);
         settings_.double_click_rename_group = GetBool(root, "doubleClickRenameGroup", false);
+        settings_.show_recycle_bin = GetBool(root, "showRecycleBin", true);
         settings_.backup_rolling_count = static_cast<int>(GetInt(root, "backupRollingCount", 5));
         settings_.backup_daily_days = static_cast<int>(GetInt(root, "backupDailyDays", 30));
         if (const auto* cg = FindField(root, "currentGroup"); cg != nullptr && cg->is_string()) {
@@ -313,6 +315,7 @@ bool LauncherBackend::SaveSettings(std::string* error) const {
     SetStr(root, arena, "hotkey", settings_.hotkey);
     SetStr(root, arena, "windowTitle", settings_.window_title);
     SetBool(root, arena, "executeHide", settings_.execute_hide);
+    SetBool(root, arena, "executeToTray", settings_.execute_to_tray);
     SetBool(root, arena, "showNotifications", settings_.show_notifications);
     SetBool(root, arena, "confirmReorder", settings_.confirm_reorder);
     SetBool(root, arena, "locked", settings_.locked);
@@ -338,6 +341,7 @@ bool LauncherBackend::SaveSettings(std::string* error) const {
     SetBool(root, arena, "followCursor", settings_.follow_cursor);
     SetBool(root, arena, "doubleClickLaunch", settings_.double_click_launch);
     SetBool(root, arena, "doubleClickRenameGroup", settings_.double_click_rename_group);
+    SetBool(root, arena, "showRecycleBin", settings_.show_recycle_bin);
     SetF64(root, arena, "backupRollingCount", static_cast<double>(settings_.backup_rolling_count));
     SetF64(root, arena, "backupDailyDays", static_cast<double>(settings_.backup_daily_days));
     if (settings_.current_group.has_value()) {
@@ -464,6 +468,7 @@ bool LauncherBackend::UpdateSettings(const Settings& settings, std::string* erro
     AppendJournal("update_settings",
         "hotkey=" + settings_.hotkey +
         " execute_hide=" + (settings_.execute_hide ? "1" : "0") +
+        " execute_to_tray=" + (settings_.execute_to_tray ? "1" : "0") +
         " locked=" + (settings_.locked ? "1" : "0") +
         " auto_hide=" + (settings_.auto_hide ? "1" : "0") +
         " autorun=" + (settings_.autorun ? "1" : "0") +

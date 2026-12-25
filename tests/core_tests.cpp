@@ -942,6 +942,26 @@ TEST(BackendTest, ExportDataWritesStandaloneSnapshot) {
     EXPECT_FALSE(b.ExportData(std::filesystem::path(), &empty_error));
 }
 
+TEST(BackendTest, LaunchTrayIsIndependentOfCloseAndResidentIcon) {
+    const auto legacy = MakeTempDir("launch_tray_legacy");
+    const auto base = MakeTempDir("launch_tray_settings");
+    std::string error;
+    core::LauncherBackend b(base, legacy, nullptr, nullptr);
+    ASSERT_TRUE(b.Load(&error)) << error;
+    auto next = b.CurrentSettings();
+    EXPECT_TRUE(next.execute_hide);
+    EXPECT_FALSE(next.execute_to_tray);
+    next.execute_to_tray = true;
+    next.tray_icon = false;
+    ASSERT_TRUE(b.UpdateSettings(next, &error)) << error;
+    core::LauncherBackend reopened(base, legacy, nullptr, nullptr);
+    ASSERT_TRUE(reopened.Load(&error)) << error;
+    EXPECT_TRUE(reopened.CurrentSettings().execute_hide);
+    EXPECT_TRUE(reopened.CurrentSettings().execute_to_tray);
+    EXPECT_FALSE(reopened.CurrentSettings().close_minimize);
+    EXPECT_FALSE(reopened.CurrentSettings().tray_icon);
+}
+
 TEST(BackendTest, UpdateSettingsPersistsAndClamps) {
     const auto legacy = MakeTempDir("legacy_settings");
     const auto base = MakeTempDir("base_settings");
