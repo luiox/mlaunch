@@ -10,7 +10,51 @@
 
 namespace core {
 namespace {
+// Validate the entire UTF-8 string while retaining only a UTF-16-safe prefix.
+// Whitespace and control characters become spaces so the title remains one line.
+std::string NormalizeWindowTitle(const std::string& title) {
+    std::string result;
+    std::size_t last_non_space = 0;
+    std::size_t units = 0;
+    bool full = false;
+    for (std::size_t i = 0; i < title.size();) {
+        const auto lead = static_cast<unsigned char>(title[i]);
+        std::size_t count = 0;
+        std::uint32_t codepoint = 0;
+        if (lead <= 0x7F) { count = 1; codepoint = lead; }
+        else if (lead >= 0xC2 && lead <= 0xDF) { count = 2; codepoint = lead & 0x1F; }
+        else if (lead >= 0xE0 && lead <= 0xEF) { count = 3; codepoint = lead & 0x0F; }
+        else if (lead >= 0xF0 && lead <= 0xF4) { count = 4; codepoint = lead & 0x07; }
+        else return "Poner";
+        if (count > title.size() - i) return "Poner";
+        for (std::size_t j = 1; j < count; ++j) {
+            const auto byte = static_cast<unsigned char>(title[i + j]);
+            if ((byte & 0xC0) != 0x80) return "Poner";
+            codepoint = (codepoint << 6) | (byte & 0x3F);
+        }
+        if ((count == 3 && codepoint < 0x800) || (count == 4 && codepoint < 0x10000) ||
+            (codepoint >= 0xD800 && codepoint <= 0xDFFF) || codepoint > 0x10FFFF) return "Poner";
+        const bool space = codepoint <= 0x20 || (codepoint >= 0x7F && codepoint <= 0xA0) ||
+            codepoint == 0x1680 || (codepoint >= 0x2000 && codepoint <= 0x200A) ||
+            codepoint == 0x2028 || codepoint == 0x2029 || codepoint == 0x202F ||
+            codepoint == 0x205F || codepoint == 0x3000;
+        const std::size_t length = space ? 1 : (codepoint > 0xFFFF ? 2 : 1);
+        if (!full && !(space && result.empty())) {
+            if (units + length > 48) full = true;
+            else {
+                if (space) result.push_back(' ');
+                else { result.append(title, i, count); last_non_space = result.size(); }
+                units += length;
+            }
+        }
+        i += count;
+    }
+    result.resize(last_non_space);
+    return result.empty() ? "Poner" : result;
+}
+
 void NormalizeAppearance(Settings& settings) {
+    settings.window_title = NormalizeWindowTitle(settings.window_title);
     settings.locked = settings.lock_position && settings.lock_size && settings.lock_order;
     if (settings.icon_size != 16 && settings.icon_size != 20 && settings.icon_size != 24 && settings.icon_size != 32)
         settings.icon_size = 20;
@@ -195,6 +239,7 @@ bool LauncherBackend::Load(std::string* error) {
             ca::json::JsonDocument doc = std::move(*parsed);
             const auto& root = doc.root();
             settings_.hotkey = GetStr(root, "hotkey", std::string("Alt+1"));
+            settings_.window_title = GetStr(root, "windowTitle", std::string("Poner"));
             settings_.execute_hide = GetBool(root, "executeHide", true);
             settings_.show_notifications = GetBool(root, "showNotifications", true);
             settings_.confirm_reorder = GetBool(root, "confirmReorder", true);
@@ -293,6 +338,7 @@ bool LauncherBackend::SaveSettings(std::string* error) const {
     auto& arena = doc.arena();
     ca::json::JsonValue root = ca::json::JsonValue::make_object();
     SetStr(root, arena, "hotkey", settings_.hotkey);
+    SetStr(root, arena, "windowTitle", settings_.window_title);
     SetBool(root, arena, "executeHide", settings_.execute_hide);
     SetBool(root, arena, "showNotifications", settings_.show_notifications);
     SetBool(root, arena, "confirmReorder", settings_.confirm_reorder);

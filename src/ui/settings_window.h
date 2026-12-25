@@ -50,6 +50,7 @@ private:
     std::vector<appui::ButtonUI*> nav_buttons_;
     std::vector<DuiLib::CVerticalLayoutUI*> pages_;
 
+    DuiLib::CEditUI* title_input_ = nullptr;
     DuiLib::CEditUI* hotkey_input_ = nullptr;
     appui::CheckBoxUI* hide_check_ = nullptr;
     appui::CheckBoxUI* notifications_check_ = nullptr;

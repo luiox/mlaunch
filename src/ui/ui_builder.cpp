@@ -20,14 +20,11 @@ CControlUI* UiBuilder::BuildRootUi() const {
     auto* topBar = new appui::TitleBarUI();
 
     auto* title = new CLabelUI();
-    title->SetText(_T("Poner"));
+    title->SetName(_T("main_window_title"));
     title->SetTextColor(0xFF1A1A1A);
     title->SetFont(0);
-    title->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    title->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     topBar->Add(title);
-
-    auto* fill = new CControlUI();
-    topBar->Add(fill);
 
     auto* searchBtn = new appui::IconButtonUI();
     searchBtn->SetName(_T("searchbtn"));

@@ -740,6 +740,11 @@ void AppWindow::CloseItemDialog() {
 
 void AppWindow::ApplyAppearance(const core::Settings* previous) {
     const auto& s = backend_.CurrentSettings();
+    if (!previous || previous->window_title != s.window_title) {
+        const auto title = launcher::util::Utf8ToWide(s.window_title);
+        m_pm.FindControl(_T("main_window_title"))->SetText(title.c_str());
+        ::SetWindowTextW(m_hWnd, title.c_str());
+    }
     if (s.font_size != (previous ? previous->font_size : 14)) {
         appui::SetInterfaceFont(m_pm, s.font_size);
         for (auto* edit : {search_input_, group_rename_edit_}) edit->UpdateNativeWindowPosition();

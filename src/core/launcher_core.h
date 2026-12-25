@@ -67,6 +67,7 @@ struct ImportPlan {
 /** @brief Runtime settings loaded from nassistant.settings.json. */
 struct Settings {
     std::string hotkey = "Alt+1";
+    std::string window_title = "Poner"; // UTF-8, at most 48 UTF-16 code units
     bool execute_hide = true;
     bool show_notifications = true;
     bool confirm_reorder = true;

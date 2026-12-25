@@ -336,6 +336,14 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     appui::StyleScrollbars(page_appearance);
     page_appearance->SetVisible(false);
     content->Add(page_appearance);
+    auto* title_row = new CHorizontalLayoutUI();
+    title_row->SetFixedHeight(28);
+    title_row->Add(MakeFieldLabel(_T("窗口标题"), 82));
+    title_input_ = MakeInput(_T("settings_title_input"));
+    title_input_->SetMaxChar(48);
+    title_input_->SetTipValue(_T("留空使用 Poner"));
+    title_row->Add(title_input_);
+    page_appearance->Add(title_row);
     groups_on_right_check_ = make_check_row(page_appearance, _T("settings_groups_on_right_check"), _T("分组栏显示在右侧"), draft_.groups_on_right);
     snap_edges_check_ = make_check_row(page_appearance, _T("settings_snap_edges_check"), _T("窗口吸附屏幕边缘"), draft_.snap_edges);
     const int font_sizes[] = {12, 14, 16};
@@ -392,6 +400,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     m_pm.AddNotifier(this);
     m_pm.AddTranslateAccelerator(this);
 
+    title_input_->SetText(launcher::util::Utf8ToWide(draft_.window_title).c_str());
     hotkey_input_->SetText(launcher::util::Utf8ToWide(draft_.hotkey).c_str());
     width_input_->SetText(std::to_wstring(static_cast<int>(draft_.main_window_width)).c_str());
     height_input_->SetText(std::to_wstring(static_cast<int>(draft_.main_window_height)).c_str());
@@ -460,6 +469,7 @@ void SettingsWindow::Confirm() {
     }
 
     core::Settings next = draft_;
+    next.window_title = launcher::util::WideToUtf8(title_input_->GetText().GetData());
     next.hotkey = TrimCopy(launcher::util::WideToUtf8(hotkey_input_->GetText().GetData()));
     // 控件状态在确认时统一读取；CheckBoxUI::Activate 先通知后翻转，
     // CLICK 通知里读 IsChecked 拿到的是旧值（与其它字段同风格）。
@@ -541,7 +551,7 @@ void SettingsWindow::CycleInputFocus() {
         int page;
     } order[] = {{hotkey_input_, 1}, {width_input_, 2}, {height_input_, 2},
                  {panel_input_, 2}, {backup_rolling_input_, 3}, {backup_daily_input_, 3},
-                 {hover_delay_input_, 0}};
+                 {hover_delay_input_, 0}, {title_input_, 4}};
     // Tab 只在当前页内轮换（其余页的输入框不可见，聚焦会落到空处）。
     constexpr int count = static_cast<int>(sizeof(order) / sizeof(order[0]));
     const bool backwards = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
@@ -735,7 +745,7 @@ LRESULT SettingsWindow::TranslateAccelerator(MSG* msg) {
     }
     if (msg->wParam == VK_TAB) {
         if (capturing_) CancelHotkeyCapture();
-        else if (current_page_ <= 3) CycleInputFocus();
+        else if (current_page_ <= 4) CycleInputFocus();
         else return S_FALSE;
         return S_OK;
     }

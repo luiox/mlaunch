@@ -228,4 +228,80 @@ TEST_F(QuickAccessTest, NotificationAndReorderSettingsSurviveReload) {
     }
 }
 
+TEST_F(QuickAccessTest, WindowTitleNormalizesAndSurvivesReload) {
+    const std::string chinese = "\xE4\xB8\xAD";
+    const std::string emoji = "\xF0\x9F\x98\x80";
+    std::string chinese48;
+    for (int i = 0; i < 48; ++i) chinese48 += chinese;
+    const struct { std::string input; std::string expected; } cases[] = {
+        {"", "Poner"},
+        {" \t\r\n", "Poner"},
+        {"\xE3\x80\x80\xC2\xA0", "Poner"},
+        {"  " + chinese + "\r\n" + emoji + "  ", chinese + "  " + emoji},
+        {std::string(48, 'a') + "b", std::string(48, 'a')},
+        {chinese48 + chinese, chinese48},
+        {std::string(46, 'a') + emoji + "b", std::string(46, 'a') + emoji},
+        {std::string(47, 'a') + emoji + "b", std::string(47, 'a')},
+        {std::string("a\0b", 3), "a b"},
+        {std::string("bad\xFF", 4), "Poner"},
+        {std::string("\xED\xA0\x80", 3), "Poner"},
+        {std::string("\xF0\x9F\x98", 3), "Poner"},
+        {std::string(48, 'a') + std::string("\xC0\x80", 2), "Poner"},
+    };
+    for (const auto& test : cases) {
+        auto settings = backend->CurrentSettings();
+        settings.window_title = test.input;
+        ASSERT_TRUE(backend->UpdateSettings(settings, &error)) << error;
+        EXPECT_EQ(backend->CurrentSettings().window_title, test.expected);
+        backend = std::make_unique<core::LauncherBackend>(base, base / L"legacy", &executor, nullptr);
+        ASSERT_TRUE(backend->Load(&error)) << error;
+        EXPECT_EQ(backend->CurrentSettings().window_title, test.expected);
+    }
+}
+
+TEST_F(QuickAccessTest, WindowTitleOldAndMalformedSettingsAreSafe) {
+    const char* configs[] = {
+        R"({})",
+        R"({"windowTitle":null})",
+        R"({"windowTitle":123})",
+        R"({"windowTitle":"\t\n"})",
+    };
+    for (const char* config : configs) {
+        {
+            std::ofstream file(base / "nassistant.settings.json", std::ios::binary | std::ios::trunc);
+            ASSERT_TRUE(file.is_open());
+            file << config;
+            ASSERT_TRUE(file.good());
+        }
+        backend = std::make_unique<core::LauncherBackend>(base, base / L"legacy", &executor, nullptr);
+        ASSERT_TRUE(backend->Load(&error)) << error;
+        EXPECT_EQ(backend->CurrentSettings().window_title, "Poner");
+    }
+    {
+        std::ofstream file(base / "nassistant.settings.json", std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(file.is_open());
+        file << R"({"windowTitle":"  first\nsecond  "})";
+        ASSERT_TRUE(file.good());
+    }
+    backend = std::make_unique<core::LauncherBackend>(base, base / L"legacy", &executor, nullptr);
+    ASSERT_TRUE(backend->Load(&error)) << error;
+    EXPECT_EQ(backend->CurrentSettings().window_title, "first second");
+    auto settings = backend->CurrentSettings();
+    ASSERT_TRUE(backend->UpdateSettings(settings, &error)) << error;
+    backend = std::make_unique<core::LauncherBackend>(base, base / L"legacy", &executor, nullptr);
+    ASSERT_TRUE(backend->Load(&error)) << error;
+    EXPECT_EQ(backend->CurrentSettings().window_title, "first second");
+
+    {
+        std::ofstream file(base / "nassistant.settings.json", std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(file.is_open());
+        file << "{\"windowTitle\":\"" << static_cast<char>(0xFF) << "\"}";
+        ASSERT_TRUE(file.good());
+    }
+    backend = std::make_unique<core::LauncherBackend>(base, base / L"legacy", &executor, nullptr);
+    error.clear();
+    if (backend->Load(&error)) EXPECT_EQ(backend->CurrentSettings().window_title, "Poner");
+    else EXPECT_FALSE(error.empty()); // A parser may reject invalid UTF-8 before normalization.
+}
+
 } // namespace
