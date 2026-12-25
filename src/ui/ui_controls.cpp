@@ -208,6 +208,16 @@ ItemListUI::ItemListUI() {
     SetChildPadding(0);
 }
 
+void ItemListUI::SetPos(CDuiRect rc, bool invalidate) {
+    CListUI::SetPos(rc, invalidate);
+    // Restore only after the new scroll range exists, before painting the first
+    // frame. Forcing UpdateWindow here would flash the top of the list on Esc.
+    if (pending_scroll_ < 0) return;
+    const int y = (std::min)(pending_scroll_, static_cast<int>(GetScrollRange().cy));
+    pending_scroll_ = -1;
+    if (GetScrollPos().cy != y) SetScrollPos(CDuiSize(0, y), false);
+}
+
 SearchBoxUI::SearchBoxUI() {
     const Theme& theme = GetTheme();
     SetFixedHeight(30);

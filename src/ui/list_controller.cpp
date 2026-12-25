@@ -10,6 +10,39 @@
 
 using namespace DuiLib;
 
+namespace {
+int RowHeight(const core::Settings& settings) {
+    constexpr int padding[] = {4, 8, 14};
+    return (std::max)({20, settings.font_size + 6, settings.icon_size}) + padding[settings.list_density];
+}
+
+class AppRow final : public CListContainerElementUI {
+public:
+    explicit AppRow(const core::Settings& settings) {
+        SetFixedHeight(RowHeight(settings));
+        SetAttribute(_T("inset"), _T("4,0,4,0"));
+        SetAttribute(_T("childpadding"), _T("10"));
+        SetAttribute(_T("childvalign"), _T("vcenter"));
+        icon_->SetFixedWidth(settings.icon_size);
+        icon_->SetFixedHeight(settings.icon_size);
+        Add(icon_);
+        name_->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        Add(name_);
+    }
+
+    void Bind(const AppWindow& owner, const core::Group& group, const core::LaunchItem& item, bool show_group) {
+        icon_->SetIconPath(launcher::util::Utf8ToWide(owner.IconSourceForItem(item)));
+        const auto title = show_group ? item.name + "  [" + group.name + "]" : item.name;
+        name_->SetText(launcher::util::Utf8ToWide(title).c_str());
+        name_->SetTextColor(item.enabled ? 0xFF1A1A1A : 0xFF909090);
+    }
+
+private:
+    FileIconControl* icon_ = new FileIconControl();
+    CLabelUI* name_ = new CLabelUI();
+};
+} // namespace
+
 ListController::ListController(AppWindow& owner)
     : owner_(owner) {}
 
@@ -66,6 +99,12 @@ void ListController::RenderGroups() {
         owner_.groups_list_->Add(row);
         owner_.group_ids_.push_back(group->id);
     }
+    const auto active = std::find(owner_.group_ids_.begin(), owner_.group_ids_.end(), owner_.active_group_id_);
+    if (active != owner_.group_ids_.end()) {
+        const auto y = owner_.groups_list_->GetScrollPos().cy;
+        owner_.groups_list_->SelectItem(static_cast<int>(active - owner_.group_ids_.begin()), false);
+        if (auto* bar = owner_.groups_list_->GetVerticalScrollBar()) bar->SetScrollPos(y);
+    }
 }
 
 void ListController::RenderItems() {
@@ -75,9 +114,16 @@ void ListController::RenderItems() {
 
     const auto& settings = owner_.backend_.CurrentSettings();
     const int icon_size = settings.icon_size;
-    constexpr int vertical_padding[] = {4, 8, 14};
-    const int row_height = (std::max)({20, settings.font_size + 6, icon_size}) + vertical_padding[settings.list_density];
+    const int row_height = RowHeight(settings);
+    filtered_rows_ = false;
+    const auto previous = !owner_.search_mode_ && owner_.active_group_id_ == owner_.selected_item_group_id_
+        ? owner_.selected_item_id_ : std::string{};
     owner_.items_list_->RemoveAll();
+    // RemoveAll retains the old scrollbar offset even if the new results are
+    // unrelated. Reset before layout so Enter targets a visible first result.
+    if (owner_.search_mode_) {
+        if (auto* bar = owner_.items_list_->GetVerticalScrollBar()) bar->SetScrollPos(0);
+    }
     owner_.item_ids_.clear();
     owner_.item_group_ids_.clear();
     owner_.selected_item_id_.clear();
@@ -85,24 +131,8 @@ void ListController::RenderItems() {
 
     const auto& data = owner_.backend_.Data();
     const auto add_app_row = [&](const core::Group& group, const core::LaunchItem& item, bool show_group) {
-        auto* row = new CListContainerElementUI();
-        row->SetFixedHeight(row_height);
-        row->SetAttribute(_T("inset"), _T("4,0,4,0"));
-        row->SetAttribute(_T("childpadding"), _T("10"));
-        row->SetAttribute(_T("childvalign"), _T("vcenter"));
-
-        auto* icon = new FileIconControl();
-        icon->SetFixedWidth(icon_size);
-        icon->SetFixedHeight(icon_size);
-        icon->SetIconPath(launcher::util::Utf8ToWide(owner_.IconSourceForItem(item)));
-        row->Add(icon);
-
-        auto* name = new CLabelUI();
-        const auto title = show_group ? item.name + "  [" + group.name + "]" : item.name;
-        name->SetText(launcher::util::Utf8ToWide(title).c_str());
-        name->SetTextColor(item.enabled ? 0xFF1A1A1A : 0xFF909090);
-        name->SetTextStyle(DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-        row->Add(name);
+        auto* row = new AppRow(settings);
+        row->Bind(owner_, group, item, show_group);
         if (item.pinned && !show_group && !group.hidden) {
             auto* star = new CLabelUI();
             star->SetFixedWidth(18);
@@ -265,17 +295,7 @@ void ListController::RenderItems() {
             return;
         }
 
-        for (const auto& result : owner_.search_controller_.Search(keyword)) {
-            add_result(result);
-        }
-        // 对齐提示文案"上下键选择，回车键运行"：过滤结果自动选中第一个，
-        // 方向键自此起算（EDIT 持焦时经宿主 TranslateAccelerator 转发）。
-        for (int i = 0; i < static_cast<int>(owner_.item_ids_.size()); ++i) {
-            if (!owner_.item_ids_[i].empty()) {
-                owner_.SelectItemByIndex(i);
-                break;
-            }
-        }
+        RenderFiltered(owner_.search_controller_.Search(keyword));
         return;
     }
 
@@ -304,41 +324,76 @@ void ListController::RenderItems() {
 
         add_app_row(*group, item, false);
     }
+    if (!previous.empty()) {
+        const auto it = std::find(owner_.item_ids_.begin(), owner_.item_ids_.end(), previous);
+        if (it != owner_.item_ids_.end()) {
+            // SelectItem calls EnsureVisible before fresh rows have rectangles,
+            // otherwise subtracting the header height on every edit.
+            const int y = owner_.items_list_->GetScrollPos().cy;
+            owner_.SelectItemByIndex(static_cast<int>(it - owner_.item_ids_.begin()));
+            if (auto* bar = owner_.items_list_->GetVerticalScrollBar()) bar->SetScrollPos(y);
+        }
+    }
+}
+
+// Only consecutive text filters share controls. Edits, appearance changes,
+// headings and command previews go through RenderItems and invalidate the pool.
+void ListController::RenderFiltered(const std::vector<core::SearchResult>& results) {
+    auto* list = owner_.items_list_;
+    if (!list) return;
+    auto& ids = owner_.item_ids_;
+    auto& groups = owner_.item_group_ids_;
+    const auto count = results.size();
+    owner_.selected_item_id_.clear();
+    owner_.selected_item_group_id_.clear();
+    // DuiLib RemoveAt scans the list even for its last row. Avoid quadratic
+    // work for large cuts; a single RemoveAll is cheaper in that case.
+    constexpr std::size_t max_tail_removals = 256;
+    if (!filtered_rows_ || count == 0 || ids.size() > count + max_tail_removals) {
+        list->RemoveAll();
+        ids.clear();
+        groups.clear();
+        if (auto* bar = list->GetVerticalScrollBar()) bar->SetScrollPos(0);
+    } else {
+        list->UnSelectAllItems();
+        for (int i = list->GetCount() - 1; i >= static_cast<int>(count); --i) {
+            if (!list->RemoveAt(i)) {
+                list->RemoveAll();
+                break;
+            }
+        }
+        if (list->GetScrollPos().cy) list->SetScrollPos(CDuiSize(0, 0), false);
+    }
+    filtered_rows_ = true;
+    const auto& data = owner_.backend_.Data();
+    const auto retained = static_cast<std::size_t>(list->GetCount());
+    ids.resize(count);
+    groups.resize(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& group = data.groups[results[i].group_index];
+        const auto& item = group.items[results[i].item_index];
+        if (i < retained && ids[i] == item.id && groups[i] == group.id) continue;
+        auto* row = i < retained ? static_cast<AppRow*>(list->GetItemAt(static_cast<int>(i)))
+                                 : new AppRow(owner_.backend_.CurrentSettings());
+        row->Bind(owner_, group, item, true);
+        if (i >= retained) list->Add(row);
+        ids[i] = item.id;
+        groups[i] = group.id;
+    }
+    if (count) owner_.SelectItemByIndex(0);
 }
 
 void ListController::SelectGroupByIndex(int index) {
     if (index < 0 || index >= static_cast<int>(owner_.group_ids_.size())) {
         return;
     }
+    if (owner_.items_list_ && owner_.active_group_id_ != owner_.group_ids_[index]) {
+        owner_.items_list_->ScrollAfterLayout(0);
+        if (auto* bar = owner_.items_list_->GetVerticalScrollBar()) bar->SetScrollPos(0);
+    }
     owner_.active_group_id_ = owner_.group_ids_[index];
-    if (owner_.groups_list_) {
+    if (owner_.groups_list_ && owner_.groups_list_->GetCurSel() != index) {
         owner_.groups_list_->SelectItem(index, false);
     }
     RenderItems();
-}
-
-bool ListController::SelectListRowFromPoint(CListUI* list, const std::vector<std::string>& ids, const POINT& client_point, std::string* selected_id) {
-    if (list == nullptr) {
-        return false;
-    }
-    const RECT list_rect = list->GetPos();
-    if (!PtInRect(&list_rect, client_point)) {
-        return false;
-    }
-
-    for (int i = 0; i < list->GetCount(); ++i) {
-        CControlUI* item = list->GetItemAt(i);
-        if (item == nullptr) {
-            continue;
-        }
-        const RECT row_rect = item->GetPos();
-        if (PtInRect(&row_rect, client_point)) {
-            list->SelectItem(i, false);
-            if (selected_id != nullptr && i >= 0 && i < static_cast<int>(ids.size())) {
-                *selected_id = ids[i];
-            }
-            return true;
-        }
-    }
-    return true;
 }

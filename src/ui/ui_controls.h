@@ -98,7 +98,12 @@ public:
 class ItemListUI : public DuiLib::CListUI {
 public:
     ItemListUI();
+    void SetPos(DuiLib::CDuiRect rc, bool invalidate = true) override;
+    void ScrollAfterLayout(int y) { pending_scroll_ = y; }
     LPCTSTR GetClass() const override { return _T("AppItemList"); }
+
+private:
+    int pending_scroll_ = -1;
 };
 
 // 分组行：参考图选中条为 D2D2D2 填充 + 四周 1px CDCDCD 描边，

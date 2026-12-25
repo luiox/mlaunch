@@ -206,7 +206,9 @@ void AppWindow::LaunchSelectedItem() {
 
     if (!error.empty()) status_.Error("程序已启动，但使用记录保存失败");
     else status_.Info(result.message);
-    RenderItems();
+    // Only search ranking and recent items can change after a launch. Rebuilding
+    // normal rows here also discards the selection inside the click handler.
+    if (search_mode_ && error.empty()) search_controller_.HandleInputChanged();
 
     // 对齐 VB6 原版行为：执行成功后主窗口最小化（进任务栏，可点击还原），而非隐藏。
     if (backend_.CurrentSettings().execute_hide) {
@@ -322,7 +324,7 @@ LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
     m_pm.SetCaptionRect(rc_caption);
 
     groups_list_ = static_cast<CListUI*>(m_pm.FindControl(_T("groups_list")));
-    items_list_ = static_cast<CListUI*>(m_pm.FindControl(_T("items_list")));
+    items_list_ = static_cast<appui::ItemListUI*>(m_pm.FindControl(_T("items_list")));
     status_line_ = static_cast<CLabelUI*>(m_pm.FindControl(_T("status_line")));
     search_bar_ = m_pm.FindControl(_T("search_bar"));
     search_button_ = static_cast<appui::IconButtonUI*>(m_pm.FindControl(_T("searchbtn")));
@@ -483,8 +485,7 @@ void AppWindow::SelectItemByIndex(int index) {
     selected_item_group_id_ = index < static_cast<int>(item_group_ids_.size())
                                   ? item_group_ids_[index]
                                   : std::string();
-    items_list_->SelectItem(index, false);
-    items_list_->EnsureVisible(index);
+    items_list_->SelectItem(index, false); // DuiLib already calls EnsureVisible.
 }
 
 void AppWindow::Notify(TNotifyUI& msg) {
@@ -556,7 +557,9 @@ void AppWindow::Notify(TNotifyUI& msg) {
 
     if (_tcscmp(msg.sType, DUI_MSGTYPE_ITEMCLICK) == 0 && msg.pSender != nullptr) {
         if (groups_list_ != nullptr && appwin::IsSenderFromList(msg.pSender, groups_list_)) {
-            SelectGroupByIndex(groups_list_->GetCurSel());
+            const int index = groups_list_->GetCurSel();
+            if (index >= 0 && index < static_cast<int>(group_ids_.size()) && group_ids_[index] != active_group_id_)
+                SelectGroupByIndex(index);
             return;
         }
         if (items_list_ != nullptr && appwin::IsSenderFromList(msg.pSender, items_list_)) {
@@ -587,10 +590,6 @@ void AppWindow::Notify(TNotifyUI& msg) {
     }
 
     WindowImplBase::Notify(msg);
-}
-
-bool AppWindow::SelectListRowFromPoint(CListUI* list, const std::vector<std::string>& ids, const POINT& client_point, std::string* selected_id) {
-    return list_controller_.SelectListRowFromPoint(list, ids, client_point, selected_id);
 }
 
 void AppWindow::OpenGroupDialog(bool rename_mode, const std::string& group_id) {
@@ -815,12 +814,8 @@ void AppWindow::ApplySettings(const core::Settings& previous) {
         const auto selected_id = selected_item_id_;
         const auto selected_group = selected_item_group_id_;
         RenderGroups();
-        const auto group = std::find(group_ids_.begin(), group_ids_.end(), active_group_id_);
-        if (groups_list_ && group != group_ids_.end()) {
-            groups_list_->SelectItem(static_cast<int>(group - group_ids_.begin()), false);
-        }
         RenderItems();
-        for (std::size_t i = 0; i < item_ids_.size() && i < item_group_ids_.size(); ++i) {
+        for (std::size_t i = 0; search_mode_ && i < item_ids_.size() && i < item_group_ids_.size(); ++i) {
             if (!selected_id.empty() && item_ids_[i] == selected_id && item_group_ids_[i] == selected_group) {
                 if (items_list_) items_list_->SelectItem(static_cast<int>(i), false);
                 selected_item_id_ = selected_id;

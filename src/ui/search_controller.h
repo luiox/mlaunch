@@ -29,6 +29,9 @@ public:
 private:
     AppWindow& owner_;
     core::LauncherSearch search_;
+    std::string return_group_, return_item_;
+    int return_scroll_ = 0;
+    int return_dpi_ = 96;
     int active_command_ = launcher::constants::search_cmd::kNone;
     core::search_command::Parsed parsed_command_;
 };

@@ -156,7 +156,6 @@ private:
     void ResetListDragState();
     void FinishListDrag(int target);
     bool ConfirmReorder(const std::wstring& prompt) const;
-    bool SelectListRowFromPoint(DuiLib::CListUI* list, const std::vector<std::string>& ids, const POINT& client_point, std::string* selected_id);
 
     static std::string BasenameNoExt(const std::string& path);
     static std::string ToLowerAscii(std::string value);
@@ -179,7 +178,7 @@ private:
     DialogManager dialog_manager_;
 
     DuiLib::CListUI* groups_list_ = nullptr;
-    DuiLib::CListUI* items_list_ = nullptr;
+    appui::ItemListUI* items_list_ = nullptr;
     DuiLib::CLabelUI* status_line_ = nullptr;
     DuiLib::CControlUI* search_bar_ = nullptr;
     appui::IconButtonUI* search_button_ = nullptr;

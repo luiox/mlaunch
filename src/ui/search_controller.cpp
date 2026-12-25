@@ -50,6 +50,17 @@ void SearchController::UpdateSearchUi() {
 }
 
 void SearchController::ToggleSearchMode() {
+    auto* list = owner_.items_list_;
+    if (!owner_.search_mode_) {
+        return_group_ = owner_.active_group_id_;
+        return_item_ = owner_.selected_item_id_;
+        return_scroll_ = list ? list->GetScrollPos().cy : 0;
+        return_dpi_ = owner_.m_pm.GetDPIObj()->GetDPI();
+    } else {
+        // A highlighted search result is not a selection in the original group.
+        owner_.selected_item_id_.clear();
+        owner_.selected_item_group_id_.clear();
+    }
     owner_.search_mode_ = !owner_.search_mode_;
     if (!owner_.search_mode_ && owner_.search_input_ != nullptr) {
         owner_.search_input_->SetText(_T(""));
@@ -58,7 +69,14 @@ void SearchController::ToggleSearchMode() {
     }
     UpdateSearchUi();
     owner_.RenderItems();
-    // 对齐原版：切换搜索模式不弹 toast。
+    if (!owner_.search_mode_ && list && return_group_ == owner_.active_group_id_) {
+        // Resolve by ID: a search action can delete, move or reorder the item.
+        const auto it = std::find(owner_.item_ids_.begin(), owner_.item_ids_.end(), return_item_);
+        if (it != owner_.item_ids_.end()) owner_.SelectItemByIndex(static_cast<int>(it - owner_.item_ids_.begin()));
+        list->ScrollAfterLayout(::MulDiv(return_scroll_, owner_.m_pm.GetDPIObj()->GetDPI(), return_dpi_));
+    } else if (list) {
+        list->ScrollAfterLayout(0);
+    }
 }
 
 std::string SearchController::CommandIdToItemId(int cmd_id) {
@@ -121,6 +139,8 @@ void SearchController::HandleInputChanged() {
             same = owner_.item_ids_[i] == item.id && owner_.item_group_ids_[i] == group.id;
         }
         if (same && previous_command == launcher::constants::search_cmd::kNone) return;
+        owner_.list_controller_.RenderFiltered(results);
+        return;
     }
     owner_.RenderItems();
 }
