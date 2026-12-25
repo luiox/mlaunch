@@ -56,6 +56,8 @@
 {
   "hotkey": "Alt+1",
   "executeHide": true,
+  "executeToTray": false,
+  "showRecycleBin": true,
   "currentGroup": "group_xxx",
   "groupPanelWidth": 220.0,
   "mainWindowWidth": 1040.0,
@@ -64,7 +66,9 @@
 ```
 
 - `hotkey`：全局热键，默认 `Alt+1`，空字符串不注册。修改热键失败时保留原热键。
-- `executeHide`：启动成功后是否最小化主窗口；`doubleClickLaunch`：是否需要双击启动。
+- `executeHide`：启动成功后是否收起主窗口，默认开启。关闭时忽略 `executeToTray`；开启时 `executeToTray` 为 `false`（默认）表示最小化到任务栏，为 `true` 表示收至托盘。
+- `showRecycleBin`：在分组栏显示已创建的回收站，默认开启。仅控制入口，不修改数据中 `recycle_bin` 组的 `hidden` 标志。
+- `doubleClickLaunch`：是否需要双击启动。
 - `doubleClickRenameGroup`：双击分组名进入编辑，默认关闭。旧配置没有此项时同样关闭，右键重命名不受影响。
 - `closeMinimize`：默认关闭，点 × 或按 `Alt+F4` 直接退出。开启后收至托盘；两处菜单的「退出」仍结束进程。`trayIcon` 控制是否常驻托盘，不影响关闭时按需创建图标。
 - `autoHide`：失去焦点时隐藏，默认关闭。切到桌面或资源管理器选文件时保留主窗，与 `executeHide` 分开设置。
