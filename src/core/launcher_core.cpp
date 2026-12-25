@@ -658,10 +658,7 @@ bool LauncherBackend::MoveItem(const std::string& group_id, const std::string& i
         SetError(error, "source and target group are the same");
         return false;
     }
-    if (IsRecycleBinId(group_id)) {
-        SetError(error, "cannot move out of recycle bin; use undo");
-        return false;
-    }
+    const bool restoring = IsRecycleBinId(group_id);
     if (IsRecycleBinId(target_group_id)) {
         SetError(error, "cannot move into recycle bin; use delete");
         return false;
@@ -678,6 +675,10 @@ bool LauncherBackend::MoveItem(const std::string& group_id, const std::string& i
         return false;
     }
 
+    if (to->hidden || (from->hidden && !restoring)) {
+        SetError(error, "cannot move items to or from hidden groups");
+        return false;
+    }
     auto it = std::find_if(from->items.begin(), from->items.end(), [&](const LaunchItem& item) { return item.id == item_id; });
     if (it == from->items.end()) {
         SetError(error, "item not found");
@@ -685,6 +686,8 @@ bool LauncherBackend::MoveItem(const std::string& group_id, const std::string& i
     }
 
     const auto index = static_cast<std::size_t>(std::distance(from->items.begin(), it));
+    // item_id may refer to the row we are about to move. Consume undo only after commit.
+    const bool restores_last = restoring && has_last_deleted_ && last_deleted_.item.id == it->id;
     const auto detail = "id=" + it->id + " from=" + from->name + " to=" + to->name;
     to->items.push_back(std::move(*it));
     from->items.erase(from->items.begin() + static_cast<std::ptrdiff_t>(index));
@@ -693,7 +696,8 @@ bool LauncherBackend::MoveItem(const std::string& group_id, const std::string& i
         to->items.pop_back();
         return false;
     }
-    AppendJournal("move_item", detail);
+    if (restores_last) has_last_deleted_ = false;
+    AppendJournal(restoring ? "restore_item" : "move_item", detail);
     return true;
 }
 
