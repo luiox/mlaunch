@@ -712,6 +712,11 @@ void AppWindow::CommitGroupRename() {
         return;
     }
 
+    // Leaving an unchanged name must not rewrite the data or rebuild the list.
+    for (const auto& group : backend_.Data().groups) {
+        if (group.id == group_id && group.name == trimmed) return;
+    }
+
     std::string error;
     if (!backend_.RenameGroup(group_id, trimmed, &error)) {
         status_.Error("重命名分组失败：" + error);

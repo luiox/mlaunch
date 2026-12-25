@@ -379,40 +379,26 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         return 0;
     }
 
-    if (uMsg == launcher::constants::kFocusSearchMsg) {
-        // 布局完成后再聚焦搜索输入框（见 kFocusSearchMsg 注释）。
-        // PostMessage 排在 WM_PAINT 之前被处理（WM_PAINT 优先级最低），
-        // 到这里 rect 可能仍是 0,0,0,0——先 UpdateWindow 同步走一次
-        // OnPaint 全量重排（root 已被 NeedUpdate 标记），再创建原生 EDIT。
+    if (uMsg == launcher::constants::kFocusSearchMsg || uMsg == launcher::constants::kFocusGroupDialogMsg ||
+        uMsg == launcher::constants::kFocusGroupRenameMsg) {
+        // Posted messages can precede WM_PAINT. Lay out the native edit first,
+        // then consume DuiLib's deferred initial tab stop. Otherwise the next
+        // paint can steal focus and immediately commit an inline rename.
         ::UpdateWindow(m_hWnd);
-        if (search_mode_ && search_input_ != nullptr) {
-            search_input_->SetFocus();
-            const int text_len = search_input_->GetText().GetLength();
-            search_input_->SetSel(text_len, text_len);
-        }
-        bHandled = TRUE;
-        return 0;
-    }
-
-    if (uMsg == launcher::constants::kFocusGroupDialogMsg) {
-        // 分组对话框输入框延迟聚焦：先 UpdateWindow 让对话框 rect 算出来
-        //（float 控件靠重排定位），再创建原生 EDIT，见 kFocusGroupDialogMsg 注释。
-        ::UpdateWindow(m_hWnd);
-        if (group_dialog_ != nullptr && group_dialog_->IsVisible() && group_dialog_input_ != nullptr) {
-            group_dialog_input_->SetFocus();
-            const int text_len = group_dialog_input_->GetText().GetLength();
-            group_dialog_input_->SetSel(text_len, text_len);
-        }
-        bHandled = TRUE;
-        return 0;
-    }
-
-    if (uMsg == launcher::constants::kFocusGroupRenameMsg) {
-        // 分组原地重命名编辑框延迟聚焦：等行 rect 摆好后再创建原生 EDIT。
-        ::UpdateWindow(m_hWnd);
-        if (group_rename_active_ && group_rename_edit_ != nullptr) {
-            group_rename_edit_->SetFocus();
-            group_rename_edit_->SetSelAll();
+        if (m_pm.IsFocusNeeded()) m_pm.SetNextTabControl();
+        CEditUI* input = nullptr;
+        if (uMsg == launcher::constants::kFocusSearchMsg && search_mode_) input = search_input_;
+        if (uMsg == launcher::constants::kFocusGroupDialogMsg && group_dialog_ && group_dialog_->IsVisible())
+            input = group_dialog_input_;
+        if (uMsg == launcher::constants::kFocusGroupRenameMsg && group_rename_active_) input = group_rename_edit_;
+        if (input) {
+            input->SetFocus();
+            if (input == group_rename_edit_) {
+                input->SetSelAll();
+            } else {
+                const int end = input->GetText().GetLength();
+                input->SetSel(end, end);
+            }
         }
         bHandled = TRUE;
         return 0;
