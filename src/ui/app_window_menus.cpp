@@ -400,7 +400,6 @@ void AppWindow::ShowMainContextMenu(const POINT& screen_point, bool right_align)
     AppendMenuW(menu, sort_flags, launcher::constants::command::kMainSortByCount, L"按使用频率排序");
     AppendMenuW(menu, MF_STRING | (settings.locked ? MF_CHECKED : 0), launcher::constants::command::kMainToggleLock,
                 settings.locked ? L"解除全部锁定" : L"锁定全部布局和顺序");
-    AppendMenuW(menu, MF_STRING | (auto_hide_ ? MF_CHECKED : 0), launcher::constants::command::kMainToggleAutoHide, L"失去焦点时隐藏");
 
     HMENU convert_menu = CreatePopupMenu();
     AppendMenuW(convert_menu, MF_STRING, launcher::constants::command::kMainConvertRelative, L"自动分析并转为相对路径…");
@@ -446,9 +445,6 @@ void AppWindow::ExecuteMainCommand(UINT command_id) {
         return;
     case launcher::constants::command::kMainToggleLock:
         ToggleLayoutLock();
-        return;
-    case launcher::constants::command::kMainToggleAutoHide:
-        ToggleAutoHide();
         return;
     case launcher::constants::command::kMainAutoRelative: {
         auto next = backend_.CurrentSettings();
@@ -1215,23 +1211,6 @@ void AppWindow::ToggleLayoutLock() {
         return;
     }
     status_.Info(next.locked ? "已锁定布局（拖动/缩放/重排已禁用）" : "已解除锁定");
-}
-
-void AppWindow::ToggleAutoHide() {
-    if (!auto_hide_ && !hotkey_registered_ && !tray_.IsAvailable()) {
-        status_.Warn("请先启用托盘图标或配置可用的全局热键，以便唤回窗口");
-        return;
-    }
-    core::Settings next = backend_.CurrentSettings();
-    next.auto_hide = !next.auto_hide;
-    std::string error;
-    if (!backend_.UpdateSettings(next, &error)) {
-        status_.Error("保存设置失败：" + error);
-        return;
-    }
-    tray_.ResumeAutoHide();
-    auto_hide_ = next.auto_hide;
-    status_.Info(auto_hide_ ? "已开启失焦隐藏，切到桌面或资源管理器仍可拖入文件" : "自动隐藏已关闭");
 }
 
 void AppWindow::ConvertItemPathsMenu(bool to_relative) {

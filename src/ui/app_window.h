@@ -128,8 +128,6 @@ private:
     void AddPresetSystemItem(UINT command_id);
     /** @brief 切换锁定布局（禁窗口拖动/缩放/拖拽重排），立即生效并持久化。 */
     void ToggleLayoutLock();
-    /** @brief 切换失焦自动隐藏（热键唤回），立即生效并持久化。 */
-    void ToggleAutoHide();
     /** @brief 全量条目路径在绝对与 %rp%/%cr% 占位符间转换（便携模式）。 */
     void ConvertItemPathsMenu(bool to_relative);
 
