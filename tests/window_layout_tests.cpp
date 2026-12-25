@@ -62,3 +62,13 @@ TEST(WindowLayout, PopupTracksNarrowOwnerAndFitsWorkArea) {
         EXPECT_LE(r.bottom, work.bottom);
     }
 }
+
+TEST(WindowLayout, SettingsSidebarNeedsBothFormWidthAndSixRows) {
+    for (int dpi : {96, 120, 144, 192, 240}) {
+        const int w = ::MulDiv(464, dpi, 96), h = ::MulDiv(240, dpi, 96);
+        EXPECT_TRUE(appui::UseSettingsSidebar(w, h, dpi));
+        EXPECT_FALSE(appui::UseSettingsSidebar(w - 1, h, dpi));
+        EXPECT_FALSE(appui::UseSettingsSidebar(w, h - 1, dpi));
+        EXPECT_FALSE(appui::UseSettingsSidebar(::MulDiv(355, dpi, 96), h, dpi));
+    }
+}

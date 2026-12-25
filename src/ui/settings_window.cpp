@@ -1,6 +1,7 @@
 #include "settings_window.h"
 
 #include "dpi_helper.h"
+#include "window_layout.h"
 
 #include <windowsx.h>
 
@@ -18,6 +19,48 @@
 using namespace DuiLib;
 
 namespace {
+
+// Switch axes without rebuilding controls: keep draft edits, focus and page
+// selection intact when PlaceDialog clips the popup on a smaller monitor.
+class SettingsNav final : public CContainerUI {
+public:
+    void SetPos(CDuiRect rc, bool invalidate = true) override {
+        if (GetFixedWidth()) SetPosVerticalLayout(rc, invalidate);
+        else SetPosHorizontalLayout(rc, invalidate);
+    }
+};
+
+class SettingsTab final : public appui::ButtonUI {
+    void PaintStatusImage(UIRender* render) override {
+        ButtonUI::PaintStatusImage(render);
+        if (!IsActive()) return;
+        auto marker = m_rcItem;
+        const int stroke = m_pManager->GetDPIObj()->ScaleInt(2);
+        if (GetParent()->GetFixedWidth()) marker.right = marker.left + stroke;
+        else marker.top = marker.bottom - stroke;
+        render->DrawColor(marker, CDuiSize(0, 0), GetTextColor());
+    }
+};
+
+class SettingsBody final : public CContainerUI {
+public:
+    explicit SettingsBody(SettingsNav* nav) : nav_(nav) { Add(nav); }
+
+    void SetPos(CDuiRect rc, bool invalidate = true) override {
+        const bool side = appui::UseSettingsSidebar(rc.GetWidth(), rc.GetHeight(), m_pManager->GetDPIObj()->GetDPI());
+        if (side != (nav_->GetFixedWidth() != 0)) {
+            nav_->SetFixedWidth(side ? 112 : 0);
+            nav_->SetFixedHeight(side ? 0 : 34);
+            for (int i = 0; i < nav_->GetCount(); ++i)
+                nav_->GetItemAt(i)->SetFixedHeight(side ? 40 : 0);
+        }
+        if (side) SetPosHorizontalLayout(rc, invalidate);
+        else SetPosVerticalLayout(rc, invalidate);
+    }
+
+private:
+    SettingsNav* nav_;
+};
 
 std::string TrimCopy(const std::string& value) {
     auto out = value;
@@ -166,13 +209,12 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     auto* root = BuildFrame(draft_.theme);
     const auto& colors = appui::Colors(draft_.theme);
     accent_ = colors.accent;
-    // Six short tabs fit even the narrow layout without sacrificing form width.
-    auto* nav = new CHorizontalLayoutUI();
+    auto* nav = new SettingsNav();
     nav->SetName(_T("settings_nav"));
     nav->SetFixedHeight(34);
     nav->SetBkColor(0xFFF6F7F9);
     auto make_nav_button = [&](LPCTSTR name, LPCTSTR text) {
-        auto* button = new appui::ButtonUI();
+        auto* button = new SettingsTab();
         button->SetName(name);
         button->SetText(text);
         button->SetStateColors(0, colors.item_hot, 0xFFFFFFFF);
@@ -183,7 +225,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     };
     auto* content = new CVerticalLayoutUI();
     content->SetName(_T("settings_content"));
-    content->SetAttribute(_T("inset"), _T("14,10,10,8"));
+    content->SetAttribute(_T("inset"), _T("18,12,16,8"));
 
     // —— 分页内容工厂 ——
     auto make_check_row = [&](CVerticalLayoutUI* page, LPCTSTR name, LPCTSTR text, bool checked) -> appui::CheckBoxUI* {
@@ -218,20 +260,26 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     page_behavior->EnableScrollBar(true, false);
     appui::StyleScrollbars(page_behavior);
     content->Add(page_behavior);
+    auto section = [&](LPCTSTR text) {
+        auto* label = MakeHint(text);
+        label->SetTextColor(colors.accent);
+        page_behavior->Add(label);
+    };
+    section(_T("启动与隐藏"));
+    dblclick_check_ = make_check_row(page_behavior, _T("settings_dblclick_check"), _T("双击启动条目（未勾选时单击）"), draft_.double_click_launch);
     hide_check_ = make_check_row(page_behavior, _T("settings_hide_check"), _T("启动条目后最小化窗口"), draft_.execute_hide);
+    closemin_check_ = make_check_row(page_behavior, _T("settings_closemin_check"), _T("点击关闭时最小化（从菜单退出）"), draft_.close_minimize);
+    autohide_check_ = make_check_row(page_behavior, _T("settings_autohide_check"), _T("失去焦点时隐藏（热键或托盘唤回）"), draft_.auto_hide);
+    tray_check_ = make_check_row(page_behavior, _T("settings_tray_check"), _T("显示系统托盘图标"), draft_.tray_icon);
+    auto* gap = new CControlUI();
+    gap->SetFixedHeight(8);
+    page_behavior->Add(gap);
+    section(_T("提示与分组"));
     notifications_check_ = make_check_row(page_behavior, _T("settings_notifications_check"), _T("显示操作提示"), draft_.show_notifications);
     confirm_reorder_check_ = make_check_row(page_behavior, _T("settings_confirm_reorder_check"), _T("调整顺序前确认"), draft_.confirm_reorder);
-    dblclick_check_ = make_check_row(page_behavior, _T("settings_dblclick_check"), _T("双击启动（关闭后单击启动）"), draft_.double_click_launch);
-    closemin_check_ = make_check_row(page_behavior, _T("settings_closemin_check"), _T("点关闭时最小化，从菜单退出"), draft_.close_minimize);
-    lock_position_check_ = make_check_row(page_behavior, _T("settings_lock_position_check"), _T("锁定窗口位置"), draft_.locked || draft_.lock_position);
-    lock_size_check_ = make_check_row(page_behavior, _T("settings_lock_size_check"), _T("锁定窗口大小"), draft_.locked || draft_.lock_size);
     lock_order_check_ = make_check_row(page_behavior, _T("settings_lock_order_check"), _T("锁定分组和条目顺序"), draft_.locked || draft_.lock_order);
-    autohide_check_ = make_check_row(page_behavior, _T("settings_autohide_check"), _T("失焦自动隐藏（热键或托盘唤回）"), draft_.auto_hide);
-
-    tray_check_ = make_check_row(page_behavior, _T("settings_tray_check"), _T("显示系统托盘图标"), draft_.tray_icon);
-
     make_num_row(page_behavior, _T("悬停切组（毫秒）"), hover_delay_input_, _T("settings_hover_delay_input"));
-    page_behavior->Add(MakeHint(_T("0 关闭；建议 350，范围 100–1500。")));
+    page_behavior->Add(MakeHint(_T("填 0 关闭，或填 100–1500，建议 350。")));
 
     // —— 启动页 ——
     auto* page_startup = new CVerticalLayoutUI();
@@ -259,9 +307,11 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     auto* page_window = new CVerticalLayoutUI();
     page_window->EnableScrollBar(true, false);
     appui::StyleScrollbars(page_window);
-    page_window->SetChildPadding(4);
+    page_window->SetChildPadding(2);
     page_window->SetVisible(false);
     content->Add(page_window);
+    lock_position_check_ = make_check_row(page_window, _T("settings_lock_position_check"), _T("锁定窗口位置"), draft_.locked || draft_.lock_position);
+    lock_size_check_ = make_check_row(page_window, _T("settings_lock_size_check"), _T("锁定窗口大小"), draft_.locked || draft_.lock_size);
     follow_cursor_check_ = make_check_row(page_window, _T("settings_follow_cursor_check"), _T("唤出时跟随鼠标所在屏幕"), draft_.follow_cursor);
     {
         auto* row = new CHorizontalLayoutUI();
@@ -341,6 +391,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     title_row->Add(MakeFieldLabel(_T("窗口标题"), 82));
     title_input_ = MakeInput(_T("settings_title_input"));
     title_input_->SetMaxChar(48);
+    title_input_->SetTextStyle(title_input_->GetTextStyle() | DT_NOPREFIX);
     title_input_->SetTipValue(_T("留空使用 Poner"));
     title_row->Add(title_input_);
     page_appearance->Add(title_row);
@@ -383,8 +434,9 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
                  {_T("settings_search_engine_0"), _T("settings_search_engine_1"), _T("settings_search_engine_2")},
                  {_T("百度"), _T("必应"), _T("谷歌")}, search_engine_buttons_, draft_.search_engine);
 
-    root->Add(nav);
-    root->Add(content);
+    auto* body = new SettingsBody(nav);
+    body->Add(content);
+    root->Add(body);
     root->Add(appui::MakeDialogActions(_T("settings_ok"), _T("settings_cancel"), draft_.theme));
 
     nav_buttons_ = {make_nav_button(_T("settings_nav_0"), _T("行为")),
@@ -414,7 +466,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 }
 
 void SettingsWindow::CreateAndShow(HWND owner_hwnd) {
-    ShowPopup(owner_hwnd, _T("设置"), 454);
+    ShowPopup(owner_hwnd, _T("设置"), 416, 584);
 }
 
 void SettingsWindow::StartHotkeyCapture() {
@@ -448,8 +500,6 @@ void SettingsWindow::SelectPage(int index) {
         auto* button = nav_buttons_[i];
         button->SetActive(current);
         button->SetTextColor(current ? accent_ : 0xFF485465);
-        button->SetBorderColor(accent_);
-        button->SetAttribute(_T("bordersize"), current ? _T("0,0,0,2") : _T("0,0,0,0"));
     }
     if (m_pm.GetRoot()) m_pm.GetRoot()->NeedUpdate();
     m_pm.NeedUpdate();

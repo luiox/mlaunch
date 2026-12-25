@@ -6,7 +6,7 @@ namespace appui {
 // the scrolling body. Only the title strip participates in native dragging.
 class PopupWindow : public DuiLib::WindowImplBase {
 protected:
-    void ShowPopup(HWND owner, LPCTSTR title, int logical_height);
+    void ShowPopup(HWND owner, LPCTSTR title, int logical_height, int logical_width = 0);
     DuiLib::CVerticalLayoutUI* BuildFrame(int theme);
     LRESULT OnNcHitTest(UINT msg, WPARAM wp, LPARAM lp, BOOL& handled) override;
     LRESULT OnSysCommand(UINT msg, WPARAM wp, LPARAM lp, BOOL& handled) override;

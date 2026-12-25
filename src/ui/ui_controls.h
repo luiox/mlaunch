@@ -41,6 +41,7 @@ public:
     void SetStateColors(DWORD normal, DWORD hot, DWORD pushed);
     // 粘滞按下态（如搜索模式下的放大镜）：激活期间恒显示 pushed 色，直到再次关闭。
     void SetActive(bool active);
+    bool IsActive() const { return active_; }
 
 protected:
     void PaintStatusImage(DuiLib::UIRender* pRender) override;

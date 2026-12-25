@@ -29,7 +29,7 @@ public:
 
 protected:
     void Confirm();
-    /** @brief 切换顶部导航分页（0 行为 / 1 启动 / 2 窗口 / 3 备份 / 4 外观 / 5 搜索）。 */
+    /** @brief 切换设置分页（0 行为 / 1 启动 / 2 窗口 / 3 备份 / 4 外观 / 5 搜索）。 */
     void SelectPage(int index);
     /** @brief Tab 轮换：当前页内轮换可编辑输入框，包含悬停延迟。 */
     void CycleInputFocus();

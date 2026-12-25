@@ -17,11 +17,11 @@ public:
 };
 } // namespace
 
-void PopupWindow::ShowPopup(HWND owner, LPCTSTR title, int logical_height) {
+void PopupWindow::ShowPopup(HWND owner, LPCTSTR title, int logical_height, int logical_width) {
     const UINT dpi = QueryWindowDpi(owner);
     RECT anchor{};
     if (owner && !::IsIconic(owner)) ::GetWindowRect(owner, &anchor);
-    width_ = PopupWidth(::MulDiv(anchor.right - anchor.left, 96, dpi));
+    width_ = logical_width > 0 ? logical_width : PopupWidth(::MulDiv(anchor.right - anchor.left, 96, dpi));
     height_ = logical_height;
     title_ = title;
     // Keep a real frame for DWM like the main window. No resize grips, maximize
