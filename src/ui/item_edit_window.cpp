@@ -19,6 +19,8 @@ using namespace DuiLib;
 namespace {
 
 constexpr UINT kFocusEditMsg = WM_APP + 0x1A;
+// UTF-16 code units, leaving room for the terminator in a Win32 command line.
+constexpr UINT kLaunchFieldMaxChars = 32766;
 
 std::string TrimCopy(const std::string& value) {
     auto out = value;
@@ -112,11 +114,13 @@ LRESULT ItemEditWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     target_row->SetAttribute(_T("childpadding"), _T("4"));
     target_row->Add(MakeFieldLabel(_T("目标")));
     target_input_ = MakeInput(_T("item_dialog_target_input"));
+    target_input_->SetMaxChar(kLaunchFieldMaxChars);
     target_row->Add(target_input_);
     target_row->Add(MakeTextButton(_T("item_dialog_browse"), _T("浏览"), 52));
     form_->Add(target_row);
 
     args_input_ = add_field(_T("参数"), _T("item_dialog_args_input"));
+    args_input_->SetMaxChar(kLaunchFieldMaxChars);
 
     // 起始位置（工作目录）行；留空 = 不指定
     auto* workdir_row = new CHorizontalLayoutUI();
@@ -124,6 +128,7 @@ LRESULT ItemEditWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     workdir_row->SetAttribute(_T("childpadding"), _T("4"));
     workdir_row->Add(MakeFieldLabel(_T("起始位置")));
     workdir_input_ = MakeInput(_T("item_dialog_workdir_input"));
+    workdir_input_->SetMaxChar(kLaunchFieldMaxChars);
     workdir_row->Add(workdir_input_);
     workdir_row->Add(MakeTextButton(_T("item_dialog_workdir_browse"), _T("浏览"), 52));
     form_->Add(workdir_row);

@@ -9,9 +9,11 @@
 #include <Shlwapi.h>
 #include <shellapi.h>
 #include <commdlg.h>
+#include <cderr.h>
 #include <atlbase.h>
 
 #include <utility>
+#include <vector>
 
 #include "utils/string_util.h"
 
@@ -140,18 +142,22 @@ std::wstring PickFolderPath(HWND owner_window) {
 }
 
 std::wstring PickOpenPath(HWND owner_window, const wchar_t* filter) {
-    wchar_t file_path[MAX_PATH] = {0};
+    // Match the editable launch fields; include a slot for the terminating null.
+    std::vector<wchar_t> file_path(32767, L'\0');
     OPENFILENAMEW ofn{};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = owner_window;
     ofn.lpstrFilter = filter;
-    ofn.lpstrFile = file_path;
-    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrFile = file_path.data();
+    ofn.nMaxFile = static_cast<DWORD>(file_path.size());
     ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_EXPLORER;
     if (!GetOpenFileNameW(&ofn)) {
+        if (::CommDlgExtendedError() == FNERR_BUFFERTOOSMALL) {
+            ::MessageBoxW(owner_window, L"所选路径过长，无法填入编辑框。", L"MLaunch", MB_OK | MB_ICONWARNING);
+        }
         return {};
     }
-    return file_path;
+    return file_path.data();
 }
 
 } // namespace core
