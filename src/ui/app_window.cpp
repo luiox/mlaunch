@@ -26,6 +26,7 @@
 
 #include "window_layout.h"
 #include "popup_window.h"
+#include "preview_ids.h"
 
 using namespace DuiLib;
 
@@ -345,6 +346,7 @@ LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
     ApplyAppearance(nullptr);
     ApplyPanelSide();
     RestoreUiState();
+    UpdateWindowIcons(appui::QueryWindowDpi(m_hWnd));
     RegisterConfiguredHotkey();
     SyncTray();
     // 自动隐藏开关随设置生效。
@@ -361,9 +363,38 @@ LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
     return 0;
 }
 
+void AppWindow::UpdateWindowIcons(UINT dpi) {
+    if (icon_dpi_ == dpi && small_icon_ && large_icon_) return;
+    // The fork's SetIcon loads both handles at the large system size. Load the
+    // appropriate ICO frames independently, including fractional scaling.
+    auto replace = [&](HICON& owned, WPARAM slot, int logical) {
+        const int size = ::MulDiv(logical, dpi, 96);
+        auto icon = static_cast<HICON>(::LoadImageW(::GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_MLAUNCH),
+                                                   IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
+        if (!icon) return false;
+        ::SendMessageW(m_hWnd, WM_SETICON, slot, reinterpret_cast<LPARAM>(icon));
+        if (owned) ::DestroyIcon(owned);
+        owned = icon;
+        return true;
+    };
+    const bool small_loaded = replace(small_icon_, ICON_SMALL, 16);
+    const bool large_loaded = replace(large_icon_, ICON_BIG, 32);
+    if (small_loaded) tray_.RefreshIcon();
+    icon_dpi_ = small_loaded && large_loaded ? dpi : 0;
+}
+
+void AppWindow::OnFinalMessage(HWND hwnd) {
+    if (small_icon_) ::DestroyIcon(small_icon_);
+    if (large_icon_) ::DestroyIcon(large_icon_);
+    small_icon_ = large_icon_ = nullptr;
+    WindowImplBase::OnFinalMessage(hwnd);
+}
+
 void AppWindow::AlignDpi() {
     restoring_ = false;
-    appui::SetPaintManagerDpi(m_pm, appui::QueryWindowDpi(m_hWnd));
+    const UINT dpi = appui::QueryWindowDpi(m_hWnd);
+    appui::SetPaintManagerDpi(m_pm, dpi);
+    UpdateWindowIcons(dpi);
     UpdateResponsiveLayout();
 }
 
@@ -446,7 +477,7 @@ LRESULT AppWindow::TranslateAccelerator(MSG* pMsg) {
         }
     }
 
-    // 分组面板 Ctrl+滚轮或分隔条上的滚轮 = 调整分组栏宽度（80-600 钳制，ui_state 持久化）。
+    // 分组面板 Ctrl+滚轮或分隔条上的滚轮 = 调整分组栏宽度（ui_state 持久化）。
     // 必须在消息循环层拦截：fork 的 OnMouseWheel 会先把事件发给命中控件
     // （分组列表滚走），HandleCustomMessage 阶段已无法撤回。尺寸锁定时禁用。
     if (pMsg != nullptr && pMsg->message == WM_MOUSEWHEEL && pMsg->hwnd == m_hWnd
@@ -681,6 +712,11 @@ void AppWindow::CommitGroupRename() {
         return;
     }
 
+    // Leaving an unchanged name must not rewrite the data or rebuild the list.
+    for (const auto& group : backend_.Data().groups) {
+        if (group.id == group_id && group.name == trimmed) return;
+    }
+
     std::string error;
     if (!backend_.RenameGroup(group_id, trimmed, &error)) {
         status_.Error("重命名分组失败：" + error);
@@ -829,7 +865,7 @@ void AppWindow::ApplySettings(const core::Settings& previous) {
         ApplyDefaultWindowSize(false);
         MarkUiStateDirty();
     }
-    if (group_panel_ && previous.group_panel_width != next.group_panel_width) {
+    if (group_panel_ && preferred_panel_width_ != next.group_panel_width) {
         int panel_width = static_cast<int>(backend_.CurrentSettings().group_panel_width);
         panel_width = std::clamp(panel_width, launcher::constants::layout::kMinGroupPanelWidth,
                                  launcher::constants::layout::kMaxGroupPanelWidth);
@@ -909,8 +945,8 @@ void AppWindow::ApplyDefaultWindowSize(bool center) {
     RECT current{};
     ::GetWindowRect(m_hWnd, &current);
     const auto rc = appui::FitWindow(work, current.left, current.top,
-        ::MulDiv(std::clamp(width, kMinWindowWidth, 3840), dpi, 96),
-        ::MulDiv(std::clamp(height, kMinWindowHeight, 2160), dpi, 96), center);
+        ::MulDiv(std::clamp(width, kMinWindowWidth, kMaxWindowWidth), dpi, 96),
+        ::MulDiv(std::clamp(height, kMinWindowHeight, kMaxWindowHeight), dpi, 96), center);
     ::SetWindowPos(m_hWnd, nullptr, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top,
                    SWP_NOZORDER | SWP_NOACTIVATE);
 }

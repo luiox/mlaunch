@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "constants.h"
+#include "auto_hide.h"
 #include "dpi_helper.h"
 #include "window_layout.h"
 #include "utils/string_util.h"
@@ -19,6 +20,8 @@ namespace {
 
 constexpr int kListDragStartThreshold = 4;
 constexpr UINT_PTR kGroupHoverTimer = 0x4E56;
+constexpr UINT_PTR kFocusLossTimer = 0x4E57;
+constexpr UINT kFocusLossDelayMs = 180;
 
 } // namespace
 
@@ -341,16 +344,33 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         if (::GetCapture() == m_hWnd) ::ReleaseCapture();
     }
 
-    if (uMsg == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE && auto_hide_ && !tray_.AutoHidePaused()
-        && (hotkey_registered_ || tray_.IsAvailable())
-        && ::IsWindowVisible(m_hWnd) && !::IsIconic(m_hWnd)) {
-        // 失焦自动隐藏：新激活窗口属于本线程（设置/编辑弹窗、确认框、
-        // 原生菜单、文件对话框）时不隐藏，否则交给热键或托盘唤回。
-        const HWND activating = reinterpret_cast<HWND>(lParam);
-        const DWORD activating_tid = activating != nullptr ? ::GetWindowThreadProcessId(activating, nullptr) : 0;
-        if (activating_tid != ::GetCurrentThreadId()) {
-            HideOrMinimize();
+    // Explorer takes focus on mouse-down, before it starts dragging. WM_ACTIVATE
+    // may not even name the new foreground window across input queues.
+    if (uMsg == WM_ACTIVATE || uMsg == WM_SHOWWINDOW || uMsg == WM_DROPFILES || uMsg == WM_DESTROY) {
+        if (hide_pending_) ::KillTimer(m_hWnd, kFocusLossTimer);
+        hide_pending_ = false;
+        if (uMsg == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE && auto_hide_ &&
+            !tray_.AutoHidePaused() && (hotkey_registered_ || tray_.IsAvailable()) && !HIWORD(wParam)) {
+            hide_started_ = ::GetTickCount();
+            hide_pending_ = ::SetTimer(m_hWnd, kFocusLossTimer, kFocusLossDelayMs, nullptr) != 0;
         }
+    }
+    if (uMsg == WM_TIMER && wParam == kFocusLossTimer) {
+        bHandled = TRUE;
+        if (!hide_pending_ || ::GetTickCount() - hide_started_ < kFocusLossDelayMs) return 0;
+        ::KillTimer(m_hWnd, kFocusLossTimer);
+        hide_pending_ = false;
+        if (!auto_hide_ || tray_.AutoHidePaused() || (!hotkey_registered_ && !tray_.IsAvailable()) ||
+            !::IsWindowVisible(m_hWnd) || ::IsIconic(m_hWnd) || !::IsWindowEnabled(m_hWnd)) return 0;
+        HWND foreground = ::GetForegroundWindow();
+        if (!foreground || ::GetWindowThreadProcessId(foreground, nullptr) == ::GetCurrentThreadId()) return 0;
+        wchar_t name[256]{};
+        if (!::GetClassNameW(foreground, name, ARRAYSIZE(name))) return 0;
+        // A held mouse button may be a drag from another file manager. Do not
+        // retry on release: WM_DROPFILES can arrive after the button goes up.
+        const bool pressed = ((::GetAsyncKeyState(VK_LBUTTON) | ::GetAsyncKeyState(VK_RBUTTON)) & 0x8000) != 0;
+        if (appui::HideAfterFocusLoss(name, pressed)) HideOrMinimize();
+        return 0;
     }
 
     if (uMsg == WM_HOTKEY && hotkey_registered_ && wParam == static_cast<WPARAM>(hotkey_id_)) {
@@ -359,40 +379,26 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         return 0;
     }
 
-    if (uMsg == launcher::constants::kFocusSearchMsg) {
-        // 布局完成后再聚焦搜索输入框（见 kFocusSearchMsg 注释）。
-        // PostMessage 排在 WM_PAINT 之前被处理（WM_PAINT 优先级最低），
-        // 到这里 rect 可能仍是 0,0,0,0——先 UpdateWindow 同步走一次
-        // OnPaint 全量重排（root 已被 NeedUpdate 标记），再创建原生 EDIT。
+    if (uMsg == launcher::constants::kFocusSearchMsg || uMsg == launcher::constants::kFocusGroupDialogMsg ||
+        uMsg == launcher::constants::kFocusGroupRenameMsg) {
+        // Posted messages can precede WM_PAINT. Lay out the native edit first,
+        // then consume DuiLib's deferred initial tab stop. Otherwise the next
+        // paint can steal focus and immediately commit an inline rename.
         ::UpdateWindow(m_hWnd);
-        if (search_mode_ && search_input_ != nullptr) {
-            search_input_->SetFocus();
-            const int text_len = search_input_->GetText().GetLength();
-            search_input_->SetSel(text_len, text_len);
-        }
-        bHandled = TRUE;
-        return 0;
-    }
-
-    if (uMsg == launcher::constants::kFocusGroupDialogMsg) {
-        // 分组对话框输入框延迟聚焦：先 UpdateWindow 让对话框 rect 算出来
-        //（float 控件靠重排定位），再创建原生 EDIT，见 kFocusGroupDialogMsg 注释。
-        ::UpdateWindow(m_hWnd);
-        if (group_dialog_ != nullptr && group_dialog_->IsVisible() && group_dialog_input_ != nullptr) {
-            group_dialog_input_->SetFocus();
-            const int text_len = group_dialog_input_->GetText().GetLength();
-            group_dialog_input_->SetSel(text_len, text_len);
-        }
-        bHandled = TRUE;
-        return 0;
-    }
-
-    if (uMsg == launcher::constants::kFocusGroupRenameMsg) {
-        // 分组原地重命名编辑框延迟聚焦：等行 rect 摆好后再创建原生 EDIT。
-        ::UpdateWindow(m_hWnd);
-        if (group_rename_active_ && group_rename_edit_ != nullptr) {
-            group_rename_edit_->SetFocus();
-            group_rename_edit_->SetSelAll();
+        if (m_pm.IsFocusNeeded()) m_pm.SetNextTabControl();
+        CEditUI* input = nullptr;
+        if (uMsg == launcher::constants::kFocusSearchMsg && search_mode_) input = search_input_;
+        if (uMsg == launcher::constants::kFocusGroupDialogMsg && group_dialog_ && group_dialog_->IsVisible())
+            input = group_dialog_input_;
+        if (uMsg == launcher::constants::kFocusGroupRenameMsg && group_rename_active_) input = group_rename_edit_;
+        if (input) {
+            input->SetFocus();
+            if (input == group_rename_edit_) {
+                input->SetSelAll();
+            } else {
+                const int end = input->GetText().GetLength();
+                input->SetSel(end, end);
+            }
         }
         bHandled = TRUE;
         return 0;
@@ -404,6 +410,7 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
             const RECT suggested = *reinterpret_cast<const RECT*>(lParam);
             const auto work = appui::MonitorInfo(::MonitorFromRect(&suggested, MONITOR_DEFAULTTONEAREST)).rcWork;
             appui::SetPaintManagerDpi(m_pm, LOWORD(wParam));
+            UpdateWindowIcons(LOWORD(wParam));
             const auto r = ::IsZoomed(m_hWnd) ? work : appui::FitWindow(work, suggested.left, suggested.top,
                 suggested.right - suggested.left, suggested.bottom - suggested.top);
             ::SetWindowPos(m_hWnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
@@ -641,7 +648,10 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         if (::PtInRect(&viewport, point)) {
             const int index = HitTestListIndex(groups_list_, point);
             if (index >= 0 && index < static_cast<int>(group_ids_.size())) {
-                StartGroupRename(group_ids_[index]);
+                // Always consume the second click on a row, even when editing is disabled.
+                if (backend_.CurrentSettings().double_click_rename_group) {
+                    StartGroupRename(group_ids_[index]);
+                }
             } else if (index < 0) {
                 OpenGroupDialog(false, std::string());
             } else {

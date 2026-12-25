@@ -971,6 +971,27 @@ TEST(BackendTest, UpdateSettingsPersistsAndClamps) {
     EXPECT_DOUBLE_EQ(b2.CurrentSettings().main_window_width, 1200.0);
 }
 
+TEST(BackendTest, CompactWidthsPersistAndClampAtTheSameLimits) {
+    const auto legacy = MakeTempDir("compact_legacy");
+    const auto base = MakeTempDir("compact_settings");
+    core::LauncherBackend b(base, legacy, nullptr, nullptr);
+    std::string error;
+    ASSERT_TRUE(b.Load(&error)) << error;
+    auto next = b.CurrentSettings();
+    next.main_window_width = 236;
+    next.group_panel_width = 64;
+    ASSERT_TRUE(b.UpdateSettings(next, &error)) << error;
+    core::LauncherBackend restored(base, legacy, nullptr, nullptr);
+    ASSERT_TRUE(restored.Load(&error)) << error;
+    EXPECT_EQ(236, restored.CurrentSettings().main_window_width);
+    EXPECT_EQ(64, restored.CurrentSettings().group_panel_width);
+    next.main_window_width = 1;
+    next.group_panel_width = 1;
+    ASSERT_TRUE(restored.UpdateSettings(next, &error)) << error;
+    EXPECT_EQ(220, restored.CurrentSettings().main_window_width);
+    EXPECT_EQ(56, restored.CurrentSettings().group_panel_width);
+}
+
 TEST(BackendTest, SettingsLockedAndAutoHidePersist) {
     const auto legacy = MakeTempDir("legacy_lock");
     const auto base = MakeTempDir("base_lock");

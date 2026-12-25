@@ -1,4 +1,5 @@
 #include "launcher_core.h"
+#include "layout_limits.h"
 
 #include <algorithm>
 #include <chrono>
@@ -10,6 +11,13 @@
 
 namespace core {
 namespace {
+void NormalizeWindowSize(Settings& settings) {
+    using namespace launcher::constants::layout;
+    settings.group_panel_width = std::clamp<double>(settings.group_panel_width, kMinGroupPanelWidth, kMaxGroupPanelWidth);
+    settings.main_window_width = std::clamp<double>(settings.main_window_width, kMinWindowWidth, kMaxWindowWidth);
+    settings.main_window_height = std::clamp<double>(settings.main_window_height, kMinWindowHeight, kMaxWindowHeight);
+}
+
 // Validate the entire UTF-8 string while retaining only a UTF-16-safe prefix.
 // Whitespace and control characters become spaces so the title remains one line.
 std::string NormalizeWindowTitle(const std::string& title) {
@@ -201,6 +209,7 @@ bool LauncherBackend::Load(std::string* error) {
         settings_.tray_icon = GetBool(root, "trayIcon", true);
         settings_.follow_cursor = GetBool(root, "followCursor", false);
         settings_.double_click_launch = GetBool(root, "doubleClickLaunch", false);
+        settings_.double_click_rename_group = GetBool(root, "doubleClickRenameGroup", false);
         settings_.backup_rolling_count = static_cast<int>(GetInt(root, "backupRollingCount", 5));
         settings_.backup_daily_days = static_cast<int>(GetInt(root, "backupDailyDays", 30));
         if (const auto* cg = FindField(root, "currentGroup"); cg != nullptr && cg->is_string()) {
@@ -209,6 +218,7 @@ bool LauncherBackend::Load(std::string* error) {
         settings_.group_panel_width = GetF64(root, "groupPanelWidth", 220.0);
         settings_.main_window_width = GetF64(root, "mainWindowWidth", 1040.0);
         settings_.main_window_height = GetF64(root, "mainWindowHeight", 700.0);
+        NormalizeWindowSize(settings_);
     } else {
         const auto cfg = source / "Poner.cfg";
         const bool has_cfg = std::filesystem::exists(cfg, ec);
@@ -327,6 +337,7 @@ bool LauncherBackend::SaveSettings(std::string* error) const {
     SetBool(root, arena, "trayIcon", settings_.tray_icon);
     SetBool(root, arena, "followCursor", settings_.follow_cursor);
     SetBool(root, arena, "doubleClickLaunch", settings_.double_click_launch);
+    SetBool(root, arena, "doubleClickRenameGroup", settings_.double_click_rename_group);
     SetF64(root, arena, "backupRollingCount", static_cast<double>(settings_.backup_rolling_count));
     SetF64(root, arena, "backupDailyDays", static_cast<double>(settings_.backup_daily_days));
     if (settings_.current_group.has_value()) {
@@ -440,9 +451,7 @@ bool LauncherBackend::UpdateSettings(const Settings& settings, std::string* erro
     }
     NormalizeAppearance(next);
     next.hotkey = Trim(next.hotkey);
-    next.group_panel_width = std::clamp(next.group_panel_width, 80.0, 600.0);
-    next.main_window_width = std::max(next.main_window_width, 320.0);
-    next.main_window_height = std::max(next.main_window_height, 220.0);
+    NormalizeWindowSize(next);
     next.backup_rolling_count = std::clamp(next.backup_rolling_count, 2, 20);
     next.backup_daily_days = std::clamp(next.backup_daily_days, 3, 90);
 

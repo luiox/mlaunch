@@ -24,12 +24,14 @@ TEST(WindowLayout, SmallWorkAreaAndDpi) {
 }
 
 TEST(WindowLayout, SplitterKeepsItemsVisible) {
-    EXPECT_EQ(97, appui::PanelWidth(600, 320));
+    EXPECT_EQ(97, appui::PanelWidth(600, 220));
+    EXPECT_EQ(197, appui::PanelWidth(600, 320));
+    EXPECT_EQ(64, appui::PanelWidth(64, 220));
     EXPECT_EQ(220, appui::PanelWidth(220, 800));
-    EXPECT_EQ(80, appui::PanelWidth(-1, 280));
+    EXPECT_EQ(56, appui::PanelWidth(-1, 280));
     EXPECT_EQ(600, appui::PanelWidth(1000, 1920));
-    for (int width = 320; width < 1200; ++width) {
-        EXPECT_GE(width - 3 - appui::PanelWidth(600, width), 220);
+    for (int width = 220; width < 1200; ++width) {
+        EXPECT_GE(width - 3 - appui::PanelWidth(600, width), 120);
     }
 }
 
