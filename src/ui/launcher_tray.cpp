@@ -21,7 +21,7 @@ NOTIFYICONDATAW IconData(HWND owner) {
     data.hIcon = reinterpret_cast<HICON>(::SendMessageW(owner, WM_GETICON, ICON_SMALL, 0));
     if (!data.hIcon) data.hIcon = reinterpret_cast<HICON>(::GetClassLongPtrW(owner, GCLP_HICONSM));
     if (!data.hIcon) data.hIcon = ::LoadIconW(nullptr, IDI_APPLICATION);
-    ::StringCchCopyW(data.szTip, ARRAYSIZE(data.szTip), L"MLaunch");
+    ::StringCchCopyW(data.szTip, ARRAYSIZE(data.szTip), L"MLaunch · 左键打开，右键选择退出");
     return data;
 }
 }
@@ -39,6 +39,17 @@ bool LauncherTray::Sync(HWND owner, bool enabled) {
     auto data = IconData(owner_);
     available_ = ::Shell_NotifyIconW(NIM_ADD, &data) != FALSE;
     return available_;
+}
+
+bool LauncherTray::EnsureForClose(HWND owner) {
+    // Explorer may have discarded the icon before TaskbarCreated arrives.
+    // Confirm that the callback still exists before removing the taskbar entry.
+    if (available_ && owner == owner_) {
+        auto data = IconData(owner);
+        if (::Shell_NotifyIconW(NIM_MODIFY, &data)) return true;
+        available_ = false;
+    }
+    return Sync(owner, true);
 }
 
 void LauncherTray::RefreshIcon() {
@@ -72,7 +83,7 @@ bool LauncherTray::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam, boo
     } else if (lparam == WM_RBUTTONUP || lparam == WM_CONTEXTMENU) {
         HMENU menu = ::CreatePopupMenu();
         if (!menu) return true;
-        ::AppendMenuW(menu, MF_STRING, kShow, L"显示");
+        ::AppendMenuW(menu, MF_STRING, kShow, L"打开启动器");
         if (auto_hide) ::AppendMenuW(menu, MF_STRING | (paused_ ? MF_CHECKED : 0), kPause, L"暂停失焦隐藏");
         ::AppendMenuW(menu, MF_STRING, kSettings, L"设置");
         ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);

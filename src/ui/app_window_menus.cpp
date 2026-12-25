@@ -510,7 +510,7 @@ void AppWindow::ExecuteMainCommand(UINT command_id) {
         OpenSettingsDialog();
         return;
     case launcher::constants::command::kMainExit:
-        ::PostMessage(m_hWnd, WM_CLOSE, 0, 0);
+        RequestExit();
         return;
     default:
         return;

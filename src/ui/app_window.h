@@ -142,6 +142,9 @@ private:
     static bool ParseHotkeyString(const std::string& text, UINT* modifiers, UINT* virtual_key);
     /** @brief Toggle main window show/hide (global hotkey action). */
     void ToggleMainWindowVisibility();
+    void RequestExit();
+    bool exit_requested_ = false;
+    bool closed_to_tray_ = false;
     void SyncTray();
     void RemoveTray();
     bool HandleTrayMessage(UINT message, WPARAM wparam, LPARAM lparam);

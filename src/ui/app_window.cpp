@@ -533,12 +533,8 @@ void AppWindow::Notify(TNotifyUI& msg) {
     }
     if (_tcscmp(msg.sType, DUI_MSGTYPE_CLICK) == 0) {
         if (msg.pSender != nullptr && msg.pSender->GetName() == _T("closebtn")) {
-            // 关闭即最小化模式：关闭按钮只收进任务栏，退出走主菜单。
-            if (backend_.CurrentSettings().close_minimize) {
-                ::ShowWindow(m_hWnd, SW_MINIMIZE);
-            } else {
-                ::PostMessage(m_hWnd, WM_CLOSE, 0, 0);
-            }
+            // Use the same close policy as Alt+F4 and the taskbar.
+            ::PostMessageW(m_hWnd, WM_CLOSE, 0, 0);
             return;
         }
         if (msg.pSender != nullptr && msg.pSender->GetName() == _T("searchbtn")) {
@@ -777,6 +773,9 @@ void AppWindow::CloseItemDialog() {
 
 void AppWindow::ApplyAppearance(const core::Settings* previous) {
     const auto& s = backend_.CurrentSettings();
+    if (!previous || previous->close_minimize != s.close_minimize) {
+        m_pm.FindControl(_T("closebtn"))->SetToolTip(s.close_minimize ? L"收至系统托盘" : L"退出启动器");
+    }
     if (!previous || previous->window_title != s.window_title) {
         const auto title = launcher::util::Utf8ToWide(s.window_title);
         m_pm.FindControl(_T("main_window_title"))->SetText(title.c_str());

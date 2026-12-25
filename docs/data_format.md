@@ -66,6 +66,7 @@
 - `hotkey`：全局热键，默认 `Alt+1`，空字符串不注册。修改热键失败时保留原热键。
 - `executeHide`：启动成功后是否最小化主窗口；`doubleClickLaunch`：是否需要双击启动。
 - `doubleClickRenameGroup`：双击分组名进入编辑，默认关闭。旧配置没有此项时同样关闭，右键重命名不受影响。
+- `closeMinimize`：默认关闭，点 × 或按 `Alt+F4` 直接退出。开启后收至托盘；两处菜单的「退出」仍结束进程。`trayIcon` 控制是否常驻托盘，不影响关闭时按需创建图标。
 - `autoHide`：失去焦点时隐藏，默认关闭。切到桌面或资源管理器选文件时保留主窗，与 `executeHide` 分开设置。
 - `currentGroup`：正常退出时记住的普通分组 ID；兼容旧设置中的分组名称。
 - `showNotifications` 和 `confirmReorder`：普通提示与重排确认，默认开启。`commandMode` 和 `autoRelativePaths` 默认关闭。
