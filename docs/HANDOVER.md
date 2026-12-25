@@ -27,7 +27,7 @@ xmake build core_tests; xmake run core_tests   # 22 个用例
 1. **`WindowImplBase::MessageHandler` 是死代码**。本 fork 的消息链是
    `CWindowWin32::__WndProc → HandleMessage → (switch→OnXxx) → HandleCustomMessage(虚) → m_pm.MessageHandler`。
    重写 `MessageHandler` 永远不会被调用。**键盘/自定消息一律重写 `HandleCustomMessage`**（参考 `app_window_interaction.cpp` 与 `item_edit_window.cpp`）。
-2. **原生 EDIT**（DuiLib `680eb12`）：聚焦用 `edit->SetFocus()`；取句柄用 `edit->GetNativeEditWindow()`，只在当前操作借用。失焦后异步复查并关闭，不要按类名查找、同步销毁旧窗口或模拟点击。`kFocusEditMsg` 仍用于等待激活和布局完成。
+2. **原生 EDIT**（DuiLib `4014be0`）：聚焦用 `edit->SetFocus()`；取句柄用 `edit->GetNativeEditWindow()`，只在当前操作借用。失焦后异步复查并关闭，不要按类名查找、同步销毁旧窗口或模拟点击。`kFocusEditMsg` 仍用于等待激活和布局完成。
 3. **静态链接必须定义 `UILIB_STATIC`**（mlaunch target 已加）。否则 `UILIB_API=dllimport`，头文件 inline 类（如 `CDuiPoint(POINT)`）会 LNK2019。
 4. MSVC 必须 `/utf-8`（已在 xmake.lua），否则 `_T("微软雅黑")` 按 GBK 误解导致字体回退。
 5. fork 源码含 GBK 注释，rg/grep 输出会乱码（如 "SetFocus" 显示为 "n"），用 `[System.IO.File]::ReadAllLines` + `-match` 代替。
