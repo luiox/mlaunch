@@ -17,8 +17,13 @@
 #include "utils/string_util.h"
 
 using namespace DuiLib;
+using namespace launcher::constants::layout;
 
 namespace {
+std::wstring SizeRange(int low, int high) {
+    return std::to_wstring(low) + L"–" + std::to_wstring(high);
+}
+
 
 // Switch axes without rebuilding controls: keep draft edits, focus and page
 // selection intact when PlaceDialog clips the popup on a smaller monitor.
@@ -329,7 +334,10 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
         page_window->Add(row);
     }
     make_num_row(page_window, _T("分组栏宽度"), panel_input_, _T("settings_panel_input"));
-    page_window->Add(MakeHint(_T("宽 320–3840，高 220–2160，分组栏 80–600")));
+    const auto limits = L"宽 " + SizeRange(kMinWindowWidth, kMaxWindowWidth) +
+        L"，高 " + SizeRange(kMinWindowHeight, kMaxWindowHeight) +
+        L"，分组栏 " + SizeRange(kMinGroupPanelWidth, kMaxGroupPanelWidth);
+    page_window->Add(MakeHint(limits.c_str()));
 
     // 标签与选项分行，窄窗口下也能完整显示；分页已有纵向滚动。
     auto make_options = [&](CVerticalLayoutUI* page, LPCTSTR label, const std::vector<LPCTSTR>& names,
@@ -549,21 +557,21 @@ void SettingsWindow::Confirm() {
     next.hover_delay_ms = hover_delay;
 
     const int width = ParseIntText(width_input_->GetText(), &ok);
-    if (!ok || width < 320 || width > 3840) {
+    if (!ok || width < kMinWindowWidth || width > kMaxWindowWidth) {
         reveal(2, width_input_);
-        ::MessageBoxW(m_hWnd, L"默认宽度需为 320-3840 的整数", L"设置", MB_ICONWARNING);
+        ::MessageBoxW(m_hWnd, (L"默认宽度需为 " + SizeRange(kMinWindowWidth, kMaxWindowWidth) + L" 的整数").c_str(), L"设置", MB_ICONWARNING);
         return;
     }
     const int height = ParseIntText(height_input_->GetText(), &ok);
-    if (!ok || height < 220 || height > 2160) {
+    if (!ok || height < kMinWindowHeight || height > kMaxWindowHeight) {
         reveal(2, height_input_);
-        ::MessageBoxW(m_hWnd, L"默认高度需为 220-2160 的整数", L"设置", MB_ICONWARNING);
+        ::MessageBoxW(m_hWnd, (L"默认高度需为 " + SizeRange(kMinWindowHeight, kMaxWindowHeight) + L" 的整数").c_str(), L"设置", MB_ICONWARNING);
         return;
     }
     const int panel = ParseIntText(panel_input_->GetText(), &ok);
-    if (!ok || panel < 80 || panel > 600) {
+    if (!ok || panel < kMinGroupPanelWidth || panel > kMaxGroupPanelWidth) {
         reveal(2, panel_input_);
-        ::MessageBoxW(m_hWnd, L"分组栏宽度需为 80-600 的整数", L"设置", MB_ICONWARNING);
+        ::MessageBoxW(m_hWnd, (L"分组栏宽度需为 " + SizeRange(kMinGroupPanelWidth, kMaxGroupPanelWidth) + L" 的整数").c_str(), L"设置", MB_ICONWARNING);
         return;
     }
     const int rolling = ParseIntText(backup_rolling_input_->GetText(), &ok);
@@ -705,11 +713,11 @@ void SettingsWindow::Notify(TNotifyUI& msg) {
     if (_tcscmp(msg.sType, DUI_MSGTYPE_TEXTCHANGED) == 0 && msg.pSender != nullptr) {
         const CDuiString name = msg.pSender->GetName();
         if (name == _T("settings_width_input")) {
-            ValidateRangeInput(width_input_, 320, 3840);
+            ValidateRangeInput(width_input_, kMinWindowWidth, kMaxWindowWidth);
         } else if (name == _T("settings_height_input")) {
-            ValidateRangeInput(height_input_, 220, 2160);
+            ValidateRangeInput(height_input_, kMinWindowHeight, kMaxWindowHeight);
         } else if (name == _T("settings_panel_input")) {
-            ValidateRangeInput(panel_input_, 80, 600);
+            ValidateRangeInput(panel_input_, kMinGroupPanelWidth, kMaxGroupPanelWidth);
         } else if (name == _T("settings_rolling_input")) {
             ValidateRangeInput(backup_rolling_input_, 2, 20);
         } else if (name == _T("settings_daily_input")) {

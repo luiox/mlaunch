@@ -446,7 +446,7 @@ LRESULT AppWindow::TranslateAccelerator(MSG* pMsg) {
         }
     }
 
-    // 分组面板 Ctrl+滚轮或分隔条上的滚轮 = 调整分组栏宽度（80-600 钳制，ui_state 持久化）。
+    // 分组面板 Ctrl+滚轮或分隔条上的滚轮 = 调整分组栏宽度（ui_state 持久化）。
     // 必须在消息循环层拦截：fork 的 OnMouseWheel 会先把事件发给命中控件
     // （分组列表滚走），HandleCustomMessage 阶段已无法撤回。尺寸锁定时禁用。
     if (pMsg != nullptr && pMsg->message == WM_MOUSEWHEEL && pMsg->hwnd == m_hWnd
@@ -829,7 +829,7 @@ void AppWindow::ApplySettings(const core::Settings& previous) {
         ApplyDefaultWindowSize(false);
         MarkUiStateDirty();
     }
-    if (group_panel_ && previous.group_panel_width != next.group_panel_width) {
+    if (group_panel_ && preferred_panel_width_ != next.group_panel_width) {
         int panel_width = static_cast<int>(backend_.CurrentSettings().group_panel_width);
         panel_width = std::clamp(panel_width, launcher::constants::layout::kMinGroupPanelWidth,
                                  launcher::constants::layout::kMaxGroupPanelWidth);
@@ -909,8 +909,8 @@ void AppWindow::ApplyDefaultWindowSize(bool center) {
     RECT current{};
     ::GetWindowRect(m_hWnd, &current);
     const auto rc = appui::FitWindow(work, current.left, current.top,
-        ::MulDiv(std::clamp(width, kMinWindowWidth, 3840), dpi, 96),
-        ::MulDiv(std::clamp(height, kMinWindowHeight, 2160), dpi, 96), center);
+        ::MulDiv(std::clamp(width, kMinWindowWidth, kMaxWindowWidth), dpi, 96),
+        ::MulDiv(std::clamp(height, kMinWindowHeight, kMaxWindowHeight), dpi, 96), center);
     ::SetWindowPos(m_hWnd, nullptr, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top,
                    SWP_NOZORDER | SWP_NOACTIVATE);
 }

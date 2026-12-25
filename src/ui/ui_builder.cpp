@@ -1,4 +1,5 @@
 #include "ui_builder.h"
+#include "constants.h"
 
 #include "ui_controls.h"
 #include "popup_window.h"
@@ -55,7 +56,7 @@ CControlUI* UiBuilder::BuildRootUi() {
 
     auto* groupPanel = new CVerticalLayoutUI();
     groupPanel->SetName(_T("group_panel"));
-    groupPanel->SetFixedWidth(220);
+    groupPanel->SetFixedWidth(launcher::constants::layout::kDefaultSplitterWidth);
     // 对齐参考图采样：分组区 E6E6E6 灰底（非白）。
     groupPanel->SetAttribute(_T("bkcolor"), _T("0xFFE6E6E6"));
     groupPanel->SetAttribute(_T("bordercolor"), _T("0xFFD2D2D2"));
@@ -72,7 +73,7 @@ CControlUI* UiBuilder::BuildRootUi() {
     // 参考图无可见分隔线，但滚轮调宽/拖拽调宽需要一个命中区，放一条 3px 透明条。
     auto* panelSplitter = new CControlUI();
     panelSplitter->SetName(_T("panel_splitter"));
-    panelSplitter->SetFixedWidth(3);
+    panelSplitter->SetFixedWidth(launcher::constants::layout::kSplitterWidth);
     body->Add(panelSplitter);
 
     auto* itemPanel = new CVerticalLayoutUI();

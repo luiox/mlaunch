@@ -162,8 +162,12 @@ void DialogManager::OpenSettingsDialog() {
         return;
     }
 
+    // Drag and wheel resizing update ui_state.ini, not the settings JSON.
+    // Show the preferred width, not a temporarily squeezed on-screen width.
+    auto draft = owner_.backend_.CurrentSettings();
+    draft.group_panel_width = owner_.preferred_panel_width_;
     settings_window_ = new SettingsWindow(
-        owner_.backend_.CurrentSettings(),
+        draft,
         [this](bool confirmed, const core::Settings& settings) {
             OnSettingsDone(confirmed, settings);
         });

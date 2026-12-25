@@ -40,7 +40,7 @@ inline bool UseSettingsSidebar(int width, int height, int dpi) {
 
 inline int PanelWidth(int preferred, int client_width) {
     using namespace launcher::constants::layout;
-    const int maximum = std::clamp(client_width - kMinItemsPanelWidth - 3,
+    const int maximum = std::clamp(client_width - kMinItemsPanelWidth - kSplitterWidth,
                                    kMinGroupPanelWidth, kMaxGroupPanelWidth);
     return std::clamp(preferred, kMinGroupPanelWidth, maximum);
 }
