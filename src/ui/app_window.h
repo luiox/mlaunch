@@ -156,7 +156,6 @@ private:
     void ResetListDragState();
     void FinishListDrag(int target);
     bool ConfirmReorder(const std::wstring& prompt) const;
-    bool SelectListRowFromPoint(DuiLib::CListUI* list, const std::vector<std::string>& ids, const POINT& client_point, std::string* selected_id);
 
     static std::string BasenameNoExt(const std::string& path);
     static std::string ToLowerAscii(std::string value);

@@ -66,6 +66,12 @@ void ListController::RenderGroups() {
         owner_.groups_list_->Add(row);
         owner_.group_ids_.push_back(group->id);
     }
+    const auto active = std::find(owner_.group_ids_.begin(), owner_.group_ids_.end(), owner_.active_group_id_);
+    if (active != owner_.group_ids_.end()) {
+        const auto y = owner_.groups_list_->GetScrollPos().cy;
+        owner_.groups_list_->SelectItem(static_cast<int>(active - owner_.group_ids_.begin()), false);
+        if (auto* bar = owner_.groups_list_->GetVerticalScrollBar()) bar->SetScrollPos(y);
+    }
 }
 
 void ListController::RenderItems() {
@@ -77,7 +83,14 @@ void ListController::RenderItems() {
     const int icon_size = settings.icon_size;
     constexpr int vertical_padding[] = {4, 8, 14};
     const int row_height = (std::max)({20, settings.font_size + 6, icon_size}) + vertical_padding[settings.list_density];
+    const auto previous = !owner_.search_mode_ && owner_.active_group_id_ == owner_.selected_item_group_id_
+        ? owner_.selected_item_id_ : std::string{};
     owner_.items_list_->RemoveAll();
+    // RemoveAll retains the old scrollbar offset even if the new results are
+    // unrelated. Reset before layout so Enter targets a visible first result.
+    if (owner_.search_mode_) {
+        if (auto* bar = owner_.items_list_->GetVerticalScrollBar()) bar->SetScrollPos(0);
+    }
     owner_.item_ids_.clear();
     owner_.item_group_ids_.clear();
     owner_.selected_item_id_.clear();
@@ -304,41 +317,28 @@ void ListController::RenderItems() {
 
         add_app_row(*group, item, false);
     }
+    if (!previous.empty()) {
+        const auto it = std::find(owner_.item_ids_.begin(), owner_.item_ids_.end(), previous);
+        if (it != owner_.item_ids_.end()) {
+            // SelectItem calls EnsureVisible before fresh rows have rectangles,
+            // otherwise subtracting the header height on every edit.
+            const int y = owner_.items_list_->GetScrollPos().cy;
+            owner_.SelectItemByIndex(static_cast<int>(it - owner_.item_ids_.begin()));
+            if (auto* bar = owner_.items_list_->GetVerticalScrollBar()) bar->SetScrollPos(y);
+        }
+    }
 }
 
 void ListController::SelectGroupByIndex(int index) {
     if (index < 0 || index >= static_cast<int>(owner_.group_ids_.size())) {
         return;
     }
+    if (owner_.items_list_ && owner_.active_group_id_ != owner_.group_ids_[index]) {
+        if (auto* bar = owner_.items_list_->GetVerticalScrollBar()) bar->SetScrollPos(0);
+    }
     owner_.active_group_id_ = owner_.group_ids_[index];
-    if (owner_.groups_list_) {
+    if (owner_.groups_list_ && owner_.groups_list_->GetCurSel() != index) {
         owner_.groups_list_->SelectItem(index, false);
     }
     RenderItems();
-}
-
-bool ListController::SelectListRowFromPoint(CListUI* list, const std::vector<std::string>& ids, const POINT& client_point, std::string* selected_id) {
-    if (list == nullptr) {
-        return false;
-    }
-    const RECT list_rect = list->GetPos();
-    if (!PtInRect(&list_rect, client_point)) {
-        return false;
-    }
-
-    for (int i = 0; i < list->GetCount(); ++i) {
-        CControlUI* item = list->GetItemAt(i);
-        if (item == nullptr) {
-            continue;
-        }
-        const RECT row_rect = item->GetPos();
-        if (PtInRect(&row_rect, client_point)) {
-            list->SelectItem(i, false);
-            if (selected_id != nullptr && i >= 0 && i < static_cast<int>(ids.size())) {
-                *selected_id = ids[i];
-            }
-            return true;
-        }
-    }
-    return true;
 }

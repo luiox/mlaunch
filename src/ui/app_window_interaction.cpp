@@ -663,12 +663,16 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         POINT client_point = screen_point;
         ScreenToClient(m_hWnd, &client_point);
 
-        const bool over_group = !search_mode_ && SelectListRowFromPoint(groups_list_, group_ids_, client_point, &active_group_id_);
-        if (over_group) {
-            RenderItems();
-            ShowGroupContextMenu(screen_point);
-            bHandled = TRUE;
-            return 0;
+        if (!search_mode_ && groups_list_) {
+            const RECT bounds = groups_list_->GetPos();
+            if (::PtInRect(&bounds, client_point)) {
+                const int index = HitTestListIndex(groups_list_, client_point);
+                if (index >= 0 && index < static_cast<int>(group_ids_.size()) && group_ids_[index] != active_group_id_)
+                    SelectGroupByIndex(index);
+                ShowGroupContextMenu(screen_point);
+                bHandled = TRUE;
+                return 0;
+            }
         }
 
         if (search_mode_) {
