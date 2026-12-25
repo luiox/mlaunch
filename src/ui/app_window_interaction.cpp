@@ -88,8 +88,8 @@ bool AppWindow::HandleLauncherKey(MSG* msg) {
     while (::PeekMessage(&pending, m_hWnd, launcher::constants::kFocusSearchMsg,
                          launcher::constants::kFocusSearchMsg, PM_REMOVE)) {}
     ::SendMessage(m_hWnd, launcher::constants::kFocusSearchMsg, 0, 0);
-    const HWND edit = ::GetFocus();
-    if (edit != nullptr && edit != m_hWnd && ::IsChild(m_hWnd, edit)) {
+    const HWND edit = search_input_->GetNativeEditWindow();
+    if (edit != nullptr && ::GetFocus() == edit) {
         if (printable) {
             ::SendMessageW(edit, WM_CHAR, msg->wParam, msg->lParam);
             return true;
@@ -391,12 +391,7 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         ::UpdateWindow(m_hWnd);
         if (group_rename_active_ && group_rename_edit_ != nullptr) {
             group_rename_edit_->SetFocus();
-            // 兼容未实现 SetSel 的旧版 DuiLib，直接发送 EM_SETSEL，
-            // 直接输入即覆盖（对齐常规重命名交互）。
-            const HWND focused = ::GetFocus();
-            if (focused != nullptr) {
-                ::SendMessageW(focused, EM_SETSEL, 0, -1);
-            }
+            group_rename_edit_->SetSelAll();
         }
         bHandled = TRUE;
         return 0;

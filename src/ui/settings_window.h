@@ -46,7 +46,6 @@ private:
     DoneCallback on_done_;
     core::Settings draft_;
     DWORD accent_ = 0;
-    int focus_index_ = 0;
     int current_page_ = 0;
     std::vector<appui::ButtonUI*> nav_buttons_;
     std::vector<DuiLib::CVerticalLayoutUI*> pages_;

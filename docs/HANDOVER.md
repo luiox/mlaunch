@@ -27,12 +27,7 @@ xmake build core_tests; xmake run core_tests   # 22 个用例
 1. **`WindowImplBase::MessageHandler` 是死代码**。本 fork 的消息链是
    `CWindowWin32::__WndProc → HandleMessage → (switch→OnXxx) → HandleCustomMessage(虚) → m_pm.MessageHandler`。
    重写 `MessageHandler` 永远不会被调用。**键盘/自定消息一律重写 `HandleCustomMessage`**（参考 `app_window_interaction.cpp` 与 `item_edit_window.cpp`）。
-2. **CEditUI 的原生 EDIT 子窗口（类名 `EditWnd`，不是 `Edit`！）**：
-   - 失焦即自毁（`CEditWndWin32::OnKillFocus → PostMessage(WM_CLOSE)`）；
-   - 重新激活时 `CPaintManagerUI::SetFocus` 因 `pControl==m_pFocus` 早退，SETFOCUS 事件不发、原生 EDIT 不会重建；
-   - `CEditUI::DoEvent` **没有 UIEVENT_CHAR 分支**——原生 EDIT 不存在时输入直接丢弃；
-   - 解决：`item_edit_window.cpp` 的 `EnsureNativeEditFocused()`（清焦点→设回→必要时模拟 BUTTONDOWN）+ `kFocusEditMsg` 延迟聚焦（WM_ACTIVATE 后系统还会发 WM_SETFOCUS 抢回焦点，必须 PostMessage 延迟处理）。
-   - 真实鼠标点击路径（BUTTONDOWN 且 IsFocused）是可靠的；主窗搜索框正常。
+2. **原生 EDIT**（DuiLib `680eb12`）：聚焦用 `edit->SetFocus()`；取句柄用 `edit->GetNativeEditWindow()`，只在当前操作借用。失焦后异步复查并关闭，不要按类名查找、同步销毁旧窗口或模拟点击。`kFocusEditMsg` 仍用于等待激活和布局完成。
 3. **静态链接必须定义 `UILIB_STATIC`**（mlaunch target 已加）。否则 `UILIB_API=dllimport`，头文件 inline 类（如 `CDuiPoint(POINT)`）会 LNK2019。
 4. MSVC 必须 `/utf-8`（已在 xmake.lua），否则 `_T("微软雅黑")` 按 GBK 误解导致字体回退。
 5. fork 源码含 GBK 注释，rg/grep 输出会乱码（如 "SetFocus" 显示为 "n"），用 `[System.IO.File]::ReadAllLines` + `-match` 代替。
@@ -163,8 +158,7 @@ xmake build core_tests; xmake run core_tests   # 22 个用例
 - **像素对齐**：列表行高 34→28、图标 26x26 灰底 → 20x20 透明（对齐 `poner_ui_reference.png`）。
 - **弹窗键盘增强**：新增 `edit_focus_helper.{h,cpp}`——`FocusNativeEdit`（补焦点+**子类化原生 EDIT**）+ Tab 焦点轮换 + Ctrl+A 全选（WM_CHAR 0x01 与 WM_KEYDOWN 双路径，IME 开启时 'A' 变 VK_PROCESSKEY 只能靠 CHAR 路径）。Tab 进入字段全选内容（Windows 惯例）。
 - **关键坑（新）**：
-  - 切换输入框时必须先 `WM_CLOSE` 同步销毁旧原生 EDIT（fork 的 EDIT 失焦自毁是 PostMessage 异步，旧 EDIT 残留会让 FindWindowExW 命中错误窗口、新控件 SETFOCUS 不触发创建）。
-  - **不要用 `m_pm.GetFocus()` 决定 Tab 轮换目标**：fork 的 `PreMessageHandler` 会抢先对 VK_TAB 做 `SetNextTabControl`，m_pFocus 不可信；用窗口内 `focus_index_` 成员确定性轮换。
+  - 更新：上述历史版本的强制关闭旧 EDIT 方案已移除。设置窗在加速键回调里根据实际焦点轮换；条目编辑保留索引用于激活恢复。
   - 目标路径失效的条目走 Explorer 菜单 → SHParseDisplayName 失败 → 自动退回属性页（报错 toast），行为符合预期。
 
 ## 六-b、上一次会话（2026-08-25 第二次）改动摘要（fd2e2aa / d763c20 部分）

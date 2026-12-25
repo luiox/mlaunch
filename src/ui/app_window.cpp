@@ -742,9 +742,7 @@ void AppWindow::ApplyAppearance(const core::Settings* previous) {
     const auto& s = backend_.CurrentSettings();
     if (s.font_size != (previous ? previous->font_size : 14)) {
         appui::SetInterfaceFont(m_pm, s.font_size);
-        // A native EDIT caches its font by index and DPI. Use a distinct index when resizing.
-        m_pm.AddFont(s.font_size, _T("微软雅黑"), (std::max)(11, s.font_size - 2), false, false, false);
-        for (auto* edit : {search_input_, group_rename_edit_}) edit->SetFont(s.font_size);
+        for (auto* edit : {search_input_, group_rename_edit_}) edit->UpdateNativeWindowPosition();
     }
     if (!previous || previous->theme != s.theme) {
         const auto& colors = appui::Colors(s.theme);

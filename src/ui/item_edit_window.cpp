@@ -45,11 +45,6 @@ CEditUI* MakeInput(LPCTSTR name) {
     return input;
 }
 
-// 此 fork 的 CEditUI 依赖原生 EDIT 子窗口接收输入，但 UIEVENT_SETFOCUS
-// 路径创建不可靠；真实可用的创建路径是 UIEVENT_BUTTONDOWN（鼠标点击）。
-// 键盘自动化/程序化打开时没有点击，需手动补齐 —— 见 edit_focus_helper.h
-// 的 appui::FocusNativeEdit（同时子类化原生 EDIT，补上 Tab 轮换与 Ctrl+A）。
-
 CLabelUI* MakeFieldLabel(LPCTSTR text) {
     auto* label = new CLabelUI();
     label->SetText(text);
@@ -216,7 +211,7 @@ void ItemEditWindow::CycleInputFocus() {
     DuiLib::CEditUI* order[] = {name_input_, alias_input_, target_input_, args_input_, workdir_input_};
     focus_index_ = (focus_index_ + ((::GetKeyState(VK_SHIFT) & 0x8000) ? 4 : 1)) % 5;
     appui::RevealControl(form_, order[focus_index_]);
-    const HWND native_edit = appui::FocusNativeEdit(m_pm, order[focus_index_], m_hWnd);
+    const HWND native_edit = appui::FocusNativeEdit(order[focus_index_]);
     if (native_edit != nullptr) {
         // Windows 惯例：Tab 进入字段时全选现有内容。
         ::SendMessageW(native_edit, EM_SETSEL, 0, -1);
@@ -235,7 +230,7 @@ LRESULT ItemEditWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lPa
         ::UpdateWindow(m_hWnd);
         CEditUI* order[] = {name_input_, alias_input_, target_input_, args_input_, workdir_input_};
         appui::RevealControl(form_, order[focus_index_]);
-        appui::FocusNativeEdit(m_pm, order[focus_index_], m_hWnd);
+        appui::FocusNativeEdit(order[focus_index_]);
         bHandled = TRUE;
         return 0;
     }
@@ -249,7 +244,7 @@ LRESULT ItemEditWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lPa
         // 字符到达顶层窗口 = 原生 EDIT 没拿到 Win32 焦点（正常时字符直接进 EDIT）。
         // 尽力转交，避免键盘输入丢失。
         CEditUI* order[] = {name_input_, alias_input_, target_input_, args_input_, workdir_input_};
-        HWND native_edit = appui::FocusNativeEdit(m_pm, order[focus_index_], m_hWnd);
+        HWND native_edit = appui::FocusNativeEdit(order[focus_index_]);
         if (native_edit != nullptr) {
             ::SendMessage(native_edit, WM_CHAR, wParam, lParam);
             bHandled = TRUE;
@@ -288,6 +283,7 @@ LRESULT ItemEditWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lPa
 }
 
 void ItemEditWindow::Notify(TNotifyUI& msg) {
+    appui::InstallEditKeys(msg);
     if (_tcscmp(msg.sType, DUI_MSGTYPE_RETURN) == 0) {
         // 原生 EDIT 内按 Enter 时由 CEditWndWin32 转发 RETURN 通知。
         Confirm();

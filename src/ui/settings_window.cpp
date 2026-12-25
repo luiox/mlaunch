@@ -534,8 +534,8 @@ void SettingsWindow::Confirm() {
 }
 
 void SettingsWindow::CycleInputFocus() {
-    // 不依赖 manager 的 m_pFocus（fork 的 PreMessageHandler 会抢先做
-    // SetNextTabControl 把焦点挪到按钮上），用窗口内索引确定性轮换。
+    // TranslateAccelerator runs before DuiLib's Tab handling. Start at the actual
+    // focused field, including when the user switched fields with the mouse.
     const struct {
         DuiLib::CEditUI* input;
         int page;
@@ -544,21 +544,21 @@ void SettingsWindow::CycleInputFocus() {
                  {hover_delay_input_, 0}};
     // Tab 只在当前页内轮换（其余页的输入框不可见，聚焦会落到空处）。
     constexpr int count = static_cast<int>(sizeof(order) / sizeof(order[0]));
+    const bool backwards = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    int index = backwards ? 0 : count - 1;
+    for (int i = 0; i < count; ++i) {
+        if (order[i].page == current_page_ && order[i].input == m_pm.GetFocus()) {
+            index = i;
+            break;
+        }
+    }
     for (int step = 0; step < count; ++step) {
-        focus_index_ = (focus_index_ + ((::GetKeyState(VK_SHIFT) & 0x8000) ? count - 1 : 1)) % count;
-        if (order[focus_index_].page != current_page_) {
-            continue;
-        }
-        appui::RevealControl(pages_[current_page_], order[focus_index_].input);
-        if (order[focus_index_].input == hotkey_input_) {
-            StartHotkeyCapture();
-            return;
-        }
-        const HWND native_edit = appui::FocusNativeEdit(m_pm, order[focus_index_].input, m_hWnd);
-        if (native_edit != nullptr) {
-            // Windows 惯例：Tab 进入字段时全选现有内容。
-            ::SendMessageW(native_edit, EM_SETSEL, 0, -1);
-        }
+        index = (index + (backwards ? count - 1 : 1)) % count;
+        if (order[index].page != current_page_) continue;
+        auto* input = order[index].input;
+        appui::RevealControl(pages_[current_page_], input);
+        if (input == hotkey_input_) StartHotkeyCapture();
+        else if (appui::FocusNativeEdit(input)) input->SetSelAll();
         return;
     }
 }
@@ -601,10 +601,6 @@ LRESULT SettingsWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lPa
         return 0;
     }
 
-    if (uMsg == WM_CHAR && wParam != VK_RETURN && wParam != VK_ESCAPE) {
-        bHandled = TRUE;
-        return 0;
-    }
     if (uMsg == WM_KEYDOWN) {
         if (wParam == VK_TAB) {
             CycleInputFocus();
@@ -645,6 +641,7 @@ LRESULT SettingsWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lPa
 }
 
 void SettingsWindow::Notify(TNotifyUI& msg) {
+    appui::InstallEditKeys(msg);
     if (_tcscmp(msg.sType, DUI_MSGTYPE_TEXTCHANGED) == 0 && msg.pSender != nullptr) {
         const CDuiString name = msg.pSender->GetName();
         if (name == _T("settings_width_input")) {
