@@ -178,7 +178,7 @@ private:
     DialogManager dialog_manager_;
 
     DuiLib::CListUI* groups_list_ = nullptr;
-    DuiLib::CListUI* items_list_ = nullptr;
+    appui::ItemListUI* items_list_ = nullptr;
     DuiLib::CLabelUI* status_line_ = nullptr;
     DuiLib::CControlUI* search_bar_ = nullptr;
     appui::IconButtonUI* search_button_ = nullptr;

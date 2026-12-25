@@ -73,11 +73,9 @@ void SearchController::ToggleSearchMode() {
         // Resolve by ID: a search action can delete, move or reorder the item.
         const auto it = std::find(owner_.item_ids_.begin(), owner_.item_ids_.end(), return_item_);
         if (it != owner_.item_ids_.end()) owner_.SelectItemByIndex(static_cast<int>(it - owner_.item_ids_.begin()));
-        // The new scroll range only exists after DuiLib has laid out the normal rows.
-        if (!return_scroll_ && !list->GetScrollPos().cy) return;
-        ::UpdateWindow(owner_.m_hWnd);
-        const int y = ::MulDiv(return_scroll_, owner_.m_pm.GetDPIObj()->GetDPI(), return_dpi_);
-        if (list->GetScrollPos().cy != y) list->SetScrollPos(DuiLib::CDuiSize(0, y), false);
+        list->ScrollAfterLayout(::MulDiv(return_scroll_, owner_.m_pm.GetDPIObj()->GetDPI(), return_dpi_));
+    } else if (list) {
+        list->ScrollAfterLayout(0);
     }
 }
 
@@ -141,6 +139,8 @@ void SearchController::HandleInputChanged() {
             same = owner_.item_ids_[i] == item.id && owner_.item_group_ids_[i] == group.id;
         }
         if (same && previous_command == launcher::constants::search_cmd::kNone) return;
+        owner_.list_controller_.RenderFiltered(results);
+        return;
     }
     owner_.RenderItems();
 }

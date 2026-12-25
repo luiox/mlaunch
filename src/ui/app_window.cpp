@@ -208,7 +208,7 @@ void AppWindow::LaunchSelectedItem() {
     else status_.Info(result.message);
     // Only search ranking and recent items can change after a launch. Rebuilding
     // normal rows here also discards the selection inside the click handler.
-    if (search_mode_ && error.empty()) RenderItems();
+    if (search_mode_ && error.empty()) search_controller_.HandleInputChanged();
 
     // 对齐 VB6 原版行为：执行成功后主窗口最小化（进任务栏，可点击还原），而非隐藏。
     if (backend_.CurrentSettings().execute_hide) {
@@ -324,7 +324,7 @@ LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
     m_pm.SetCaptionRect(rc_caption);
 
     groups_list_ = static_cast<CListUI*>(m_pm.FindControl(_T("groups_list")));
-    items_list_ = static_cast<CListUI*>(m_pm.FindControl(_T("items_list")));
+    items_list_ = static_cast<appui::ItemListUI*>(m_pm.FindControl(_T("items_list")));
     status_line_ = static_cast<CLabelUI*>(m_pm.FindControl(_T("status_line")));
     search_bar_ = m_pm.FindControl(_T("search_bar"));
     search_button_ = static_cast<appui::IconButtonUI*>(m_pm.FindControl(_T("searchbtn")));

@@ -2,7 +2,7 @@
 
 #include <UIlib.h>
 
-#include <string>
+#include "launcher_search.h"
 #include <vector>
 
 class AppWindow;
@@ -13,8 +13,10 @@ public:
 
     void RenderGroups();
     void RenderItems();
+    void RenderFiltered(const std::vector<core::SearchResult>& results);
     void SelectGroupByIndex(int index);
 
 private:
     AppWindow& owner_;
+    bool filtered_rows_ = false;
 };
