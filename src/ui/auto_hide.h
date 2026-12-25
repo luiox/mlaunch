@@ -10,12 +10,14 @@ inline bool HideAfterFocusLoss(std::wstring_view window_class, bool mouse_presse
            window_class != L"ExploreWClass" && window_class != L"Progman" && window_class != L"WorkerW";
 }
 
-enum class CloseAction { Exit, Tray, Taskbar };
+inline bool ShouldCloseToTray(bool close_to_tray, bool explicit_exit) {
+    return close_to_tray && !explicit_exit;
+}
 
-// An explicit Exit must not create a temporary icon or consult the hotkey.
+// Neither a successful launch nor a close should leave a hidden window
+// accessible only by hotkey when the user explicitly asked for the tray.
 template <class EnsureTray>
-CloseAction ResolveClose(bool close_to_tray, bool explicit_exit, EnsureTray ensure_tray) {
-    if (explicit_exit || !close_to_tray) return CloseAction::Exit;
-    return ensure_tray() ? CloseAction::Tray : CloseAction::Taskbar;
+bool CanHideToTray(bool to_tray, EnsureTray ensure_tray) {
+    return to_tray && ensure_tray();
 }
 } // namespace appui

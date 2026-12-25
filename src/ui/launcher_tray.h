@@ -7,7 +7,7 @@ class LauncherTray {
 public:
     enum class Action { None, Show, Settings, Exit };
     bool Sync(HWND owner, bool enabled);
-    bool EnsureForClose(HWND owner);
+    bool EnsureAvailable(HWND owner);
     void RefreshIcon();
     void Remove();
     bool HandleMessage(UINT message, WPARAM wparam, LPARAM lparam, bool auto_hide, Action* action);

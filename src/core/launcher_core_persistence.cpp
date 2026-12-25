@@ -184,6 +184,7 @@ bool LauncherBackend::Load(std::string* error) {
         settings_.hotkey = GetStr(root, "hotkey", std::string("Alt+1"));
         settings_.window_title = GetStr(root, "windowTitle", std::string("Poner"));
         settings_.execute_hide = GetBool(root, "executeHide", true);
+        settings_.execute_to_tray = GetBool(root, "executeToTray", false);
         settings_.show_notifications = GetBool(root, "showNotifications", true);
         settings_.confirm_reorder = GetBool(root, "confirmReorder", true);
         const bool legacy_lock = GetBool(root, "locked", false);
@@ -313,6 +314,7 @@ bool LauncherBackend::SaveSettings(std::string* error) const {
     SetStr(root, arena, "hotkey", settings_.hotkey);
     SetStr(root, arena, "windowTitle", settings_.window_title);
     SetBool(root, arena, "executeHide", settings_.execute_hide);
+    SetBool(root, arena, "executeToTray", settings_.execute_to_tray);
     SetBool(root, arena, "showNotifications", settings_.show_notifications);
     SetBool(root, arena, "confirmReorder", settings_.confirm_reorder);
     SetBool(root, arena, "locked", settings_.locked);
@@ -464,6 +466,7 @@ bool LauncherBackend::UpdateSettings(const Settings& settings, std::string* erro
     AppendJournal("update_settings",
         "hotkey=" + settings_.hotkey +
         " execute_hide=" + (settings_.execute_hide ? "1" : "0") +
+        " execute_to_tray=" + (settings_.execute_to_tray ? "1" : "0") +
         " locked=" + (settings_.locked ? "1" : "0") +
         " auto_hide=" + (settings_.auto_hide ? "1" : "0") +
         " autorun=" + (settings_.autorun ? "1" : "0") +

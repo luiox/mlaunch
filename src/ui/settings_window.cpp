@@ -259,6 +259,32 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
         page->Add(row);
     };
 
+    // 标签与选项分行，窄窗口下也能完整显示；分页已有纵向滚动。
+    auto make_options = [&](CVerticalLayoutUI* page, LPCTSTR label, const std::vector<LPCTSTR>& names,
+                            const std::vector<LPCTSTR>& texts,
+                            std::vector<appui::ButtonUI*>& buttons, int selected) {
+        auto* caption = MakeHint(label);
+        caption->SetAttribute(_T("padding"), _T("0,8,0,0"));
+        caption->SetTextColor(0xFF49596D);
+        page->Add(caption);
+        auto* row = new CHorizontalLayoutUI();
+        row->SetFixedHeight(28);
+        row->SetAttribute(_T("childpadding"), _T("4"));
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            auto* button = new appui::ButtonUI();
+            button->SetName(names[i]);
+            button->SetText(texts[i]);
+            button->SetFixedHeight(28);
+            button->SetStateColors(0xFFE6E6E6, 0xFFD5D5D5, draft_.theme ? colors.group_selected : 0xFFCEE3FF);
+            button->SetTextColor(0xFF1A1A1A);
+            button->SetTextStyle(DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            button->SetActive(static_cast<int>(i) == selected);
+            row->Add(button);
+            buttons.push_back(button);
+        }
+        page->Add(row);
+    };
+
     // —— 行为页 ——
     auto* page_behavior = new CVerticalLayoutUI();
     page_behavior->SetName(_T("settings_behavior"));
@@ -272,7 +298,10 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     };
     section(_T("启动与隐藏"));
     dblclick_check_ = make_check_row(page_behavior, _T("settings_dblclick_check"), _T("双击启动条目（未勾选时单击）"), draft_.double_click_launch);
-    hide_check_ = make_check_row(page_behavior, _T("settings_hide_check"), _T("启动条目后最小化窗口"), draft_.execute_hide);
+    after_launch_ = !draft_.execute_hide ? 0 : (draft_.execute_to_tray ? 2 : 1);
+    make_options(page_behavior, _T("启动条目成功后（收至托盘不占任务栏）"),
+                 {_T("settings_launch_keep"), _T("settings_launch_taskbar"), _T("settings_launch_tray")},
+                 {_T("不收起"), _T("最小化到任务栏"), _T("收至托盘")}, after_launch_buttons_, after_launch_);
     closemin_check_ = make_check_row(page_behavior, _T("settings_closemin_check"), _T("点 × 时收至托盘，不退出"), draft_.close_minimize);
     page_behavior->Add(MakeHint(_T("右下角托盘图标：左键打开，右键选「退出」。")));
     autohide_check_ = make_check_row(page_behavior, _T("settings_autohide_check"), _T("失焦隐藏（桌面、资源管理器除外）"), draft_.auto_hide);
@@ -341,31 +370,6 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
         L"，分组栏 " + SizeRange(kMinGroupPanelWidth, kMaxGroupPanelWidth);
     page_window->Add(MakeHint(limits.c_str()));
 
-    // 标签与选项分行，窄窗口下也能完整显示；分页已有纵向滚动。
-    auto make_options = [&](CVerticalLayoutUI* page, LPCTSTR label, const std::vector<LPCTSTR>& names,
-                            const std::vector<LPCTSTR>& texts,
-                            std::vector<appui::ButtonUI*>& buttons, int selected) {
-        auto* caption = MakeHint(label);
-        caption->SetAttribute(_T("padding"), _T("0,8,0,0"));
-        caption->SetTextColor(0xFF49596D);
-        page->Add(caption);
-        auto* row = new CHorizontalLayoutUI();
-        row->SetFixedHeight(28);
-        row->SetAttribute(_T("childpadding"), _T("4"));
-        for (std::size_t i = 0; i < names.size(); ++i) {
-            auto* button = new appui::ButtonUI();
-            button->SetName(names[i]);
-            button->SetText(texts[i]);
-            button->SetFixedHeight(28);
-            button->SetStateColors(0xFFE6E6E6, 0xFFD5D5D5, draft_.theme ? colors.group_selected : 0xFFCEE3FF);
-            button->SetTextColor(0xFF1A1A1A);
-            button->SetTextStyle(DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            button->SetActive(static_cast<int>(i) == selected);
-            row->Add(button);
-            buttons.push_back(button);
-        }
-        page->Add(row);
-    };
     const int icon_sizes[] = {16, 20, 24, 32};
     int icon_index = 1;
     for (int i = 0; i < 4; ++i) if (draft_.icon_size == icon_sizes[i]) icon_index = i;
@@ -533,7 +537,8 @@ void SettingsWindow::Confirm() {
     next.hotkey = TrimCopy(launcher::util::WideToUtf8(hotkey_input_->GetText().GetData()));
     // 控件状态在确认时统一读取；CheckBoxUI::Activate 先通知后翻转，
     // CLICK 通知里读 IsChecked 拿到的是旧值（与其它字段同风格）。
-    next.execute_hide = hide_check_->IsChecked();
+    next.execute_hide = after_launch_ != 0;
+    next.execute_to_tray = after_launch_ == 2;
     next.show_notifications = notifications_check_->IsChecked();
     next.confirm_reorder = confirm_reorder_check_->IsChecked();
     next.double_click_rename_group = rename_group_check_->IsChecked();
@@ -775,7 +780,8 @@ void SettingsWindow::Notify(TNotifyUI& msg) {
         const int fonts[] = {12, 14, 16};
         const int opacity[] = {80, 90, 100};
         const int indices[] = {0, 1, 2};
-        if (select_option(font_size_buttons_, draft_.font_size, fonts) ||
+        if (select_option(after_launch_buttons_, after_launch_, indices) ||
+            select_option(font_size_buttons_, draft_.font_size, fonts) ||
             select_option(opacity_buttons_, draft_.opacity_percent, opacity) ||
             select_option(theme_buttons_, draft_.theme, indices) ||
             select_option(search_engine_buttons_, draft_.search_engine, indices)) return;

@@ -270,7 +270,7 @@ void AppWindow::RemoveTray() {
 bool AppWindow::HandleTrayMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     LauncherTray::Action action = LauncherTray::Action::None;
     if (!tray_.HandleMessage(message, wparam, lparam, auto_hide_, &action)) return false;
-    if ((backend_.CurrentSettings().tray_icon || closed_to_tray_) && !tray_.IsAvailable())
+    if ((backend_.CurrentSettings().tray_icon || hidden_to_tray_) && !tray_.IsAvailable())
         status_.Error("系统托盘图标注册失败");
     if (action == LauncherTray::Action::Show) {
         ShowMainWindow();
@@ -280,8 +280,8 @@ bool AppWindow::HandleTrayMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     } else if (action == LauncherTray::Action::Exit) {
         RequestExit();
     }
-    // An explicit close promised a tray icon. Recover even if a hotkey exists.
-    if (!creating_window_ && !tray_.IsAvailable() && (closed_to_tray_ || !hotkey_registered_) &&
+    // Both close and launch can promise a tray icon. Recover even if a hotkey exists.
+    if (!creating_window_ && !tray_.IsAvailable() && (hidden_to_tray_ || !hotkey_registered_) &&
         !::IsWindowVisible(m_hWnd)) {
         ShowMainWindow();
     }

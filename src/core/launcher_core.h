@@ -69,6 +69,7 @@ struct Settings {
     std::string hotkey = "Alt+1";
     std::string window_title = "Poner"; // UTF-8, at most 48 UTF-16 code units
     bool execute_hide = true;
+    bool execute_to_tray = false; // Only applies when execute_hide is enabled.
     bool show_notifications = true;
     bool confirm_reorder = true;
     /// 锁定布局：禁用窗口拖动/缩放、分隔条与列表拖拽重排。

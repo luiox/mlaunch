@@ -211,10 +211,8 @@ void AppWindow::LaunchSelectedItem() {
     // normal rows here also discards the selection inside the click handler.
     if (search_mode_ && error.empty()) search_controller_.HandleInputChanged();
 
-    // 对齐 VB6 原版行为：执行成功后主窗口最小化（进任务栏，可点击还原），而非隐藏。
-    if (backend_.CurrentSettings().execute_hide) {
-        ::ShowWindow(m_hWnd, SW_MINIMIZE);
-    }
+    const auto& settings = backend_.CurrentSettings();
+    if (settings.execute_hide) MinimizeWindow(settings.execute_to_tray);
 }
 
 void AppWindow::DeleteSelectedItem() {
