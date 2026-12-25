@@ -111,6 +111,25 @@ TEST_F(MutationFailureTest, DisableItemWithAliasedId) {
 TEST_F(MutationFailureTest, MoveItemWithAliasedIds) {
     FailAndVerify([&] { return backend->MoveItem(Group(source).id, Group(source).items[0].id, Group(target).id, &error); });
 }
+TEST_F(MutationFailureTest, HidingRecycleBinOnlyChangesPresentation) {
+    auto settings = backend->CurrentSettings();
+    EXPECT_TRUE(settings.show_recycle_bin);
+    settings.show_recycle_bin = false;
+    ASSERT_TRUE(backend->UpdateSettings(settings, &error)) << error;
+    ASSERT_TRUE(backend->DeleteItem(source, first, &error)) << error;
+    ASSERT_TRUE(backend->UndoLastDelete(&error)) << error;
+    EXPECT_EQ(Group(source).items.front().id, first);
+    ASSERT_TRUE(backend->DeleteItem(source, second, &error)) << error;
+    backend = std::make_unique<core::LauncherBackend>(base, base / L"legacy", nullptr, nullptr);
+    ASSERT_TRUE(backend->Load(&error)) << error;
+    EXPECT_FALSE(backend->CurrentSettings().show_recycle_bin);
+    settings.show_recycle_bin = true;
+    ASSERT_TRUE(backend->UpdateSettings(settings, &error)) << error;
+    const auto& bin = Group(core::kRecycleBinGroupId);
+    EXPECT_TRUE(bin.hidden);
+    ASSERT_EQ(bin.items.size(), 1u);
+    EXPECT_EQ(bin.items.front().id, second);
+}
 TEST_F(MutationFailureTest, SoftDeletePreservesPreviousUndoSnapshot) {
     ASSERT_TRUE(backend->DeleteItem(source, first, &error)) << error;
     FailAndVerify([&] { return backend->DeleteItem(Group(source).id, Group(source).items[0].id, &error); });

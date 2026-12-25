@@ -211,6 +211,7 @@ bool LauncherBackend::Load(std::string* error) {
         settings_.follow_cursor = GetBool(root, "followCursor", false);
         settings_.double_click_launch = GetBool(root, "doubleClickLaunch", false);
         settings_.double_click_rename_group = GetBool(root, "doubleClickRenameGroup", false);
+        settings_.show_recycle_bin = GetBool(root, "showRecycleBin", true);
         settings_.backup_rolling_count = static_cast<int>(GetInt(root, "backupRollingCount", 5));
         settings_.backup_daily_days = static_cast<int>(GetInt(root, "backupDailyDays", 30));
         if (const auto* cg = FindField(root, "currentGroup"); cg != nullptr && cg->is_string()) {
@@ -340,6 +341,7 @@ bool LauncherBackend::SaveSettings(std::string* error) const {
     SetBool(root, arena, "followCursor", settings_.follow_cursor);
     SetBool(root, arena, "doubleClickLaunch", settings_.double_click_launch);
     SetBool(root, arena, "doubleClickRenameGroup", settings_.double_click_rename_group);
+    SetBool(root, arena, "showRecycleBin", settings_.show_recycle_bin);
     SetF64(root, arena, "backupRollingCount", static_cast<double>(settings_.backup_rolling_count));
     SetF64(root, arena, "backupDailyDays", static_cast<double>(settings_.backup_daily_days));
     if (settings_.current_group.has_value()) {

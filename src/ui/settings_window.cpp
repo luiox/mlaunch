@@ -311,6 +311,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     page_behavior->Add(gap);
     section(_T("提示与分组"));
     notifications_check_ = make_check_row(page_behavior, _T("settings_notifications_check"), _T("显示操作提示"), draft_.show_notifications);
+    recycle_bin_check_ = make_check_row(page_behavior, _T("settings_recycle_bin_check"), _T("在分组栏显示回收站"), draft_.show_recycle_bin);
     confirm_reorder_check_ = make_check_row(page_behavior, _T("settings_confirm_reorder_check"), _T("调整顺序前确认"), draft_.confirm_reorder);
     rename_group_check_ = make_check_row(page_behavior, _T("settings_rename_group_check"), _T("双击分组重命名"), draft_.double_click_rename_group);
     lock_order_check_ = make_check_row(page_behavior, _T("settings_lock_order_check"), _T("锁定分组和条目顺序"), draft_.locked || draft_.lock_order);
@@ -540,6 +541,7 @@ void SettingsWindow::Confirm() {
     next.execute_hide = after_launch_ != 0;
     next.execute_to_tray = after_launch_ == 2;
     next.show_notifications = notifications_check_->IsChecked();
+    next.show_recycle_bin = recycle_bin_check_->IsChecked();
     next.confirm_reorder = confirm_reorder_check_->IsChecked();
     next.double_click_rename_group = rename_group_check_->IsChecked();
     next.autorun = autorun_check_->IsChecked();
