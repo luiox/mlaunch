@@ -93,7 +93,7 @@ struct Settings {
     bool autorun = false;
     /// 启动时不显示主窗（热键唤出；配合开机自启）。
     bool start_hidden = false;
-    /// 关闭按钮 = 最小化而非退出（退出走主菜单）。
+    /// 兼容旧键 closeMinimize：关闭主窗口时收到托盘，显式退出不受影响。
     bool close_minimize = false;
     /// 双击启动模式：单击仅选中、双击启动（默认单击启动，对齐 VB6）。
     bool double_click_launch = false;

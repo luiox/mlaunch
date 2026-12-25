@@ -1023,6 +1023,7 @@ TEST(BackendTest, NewBehaviorSettingsPersistAndClamp) {
     ASSERT_TRUE(b.Load(&error)) << error;
 
     core::Settings next = b.CurrentSettings();
+    EXPECT_FALSE(next.close_minimize);
     next.start_hidden = true;
     next.close_minimize = true;
     next.double_click_launch = true;
@@ -1041,6 +1042,7 @@ TEST(BackendTest, NewBehaviorSettingsPersistAndClamp) {
     core::LauncherBackend b2(base, legacy, nullptr, nullptr);
     ASSERT_TRUE(b2.Load(&error)) << error;
     EXPECT_TRUE(b2.CurrentSettings().start_hidden);
+    EXPECT_TRUE(b2.CurrentSettings().close_minimize);
     EXPECT_TRUE(b2.CurrentSettings().double_click_launch);
     EXPECT_FALSE(b2.CurrentSettings().tray_icon);
     EXPECT_TRUE(b2.CurrentSettings().follow_cursor);

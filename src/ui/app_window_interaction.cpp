@@ -316,6 +316,12 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
     }
 
     if (uMsg == WM_DWMCOMPOSITIONCHANGED) appui::EnableWindowShadow(m_hWnd);
+    if (uMsg == WM_WINDOWPOSCHANGED && closed_to_tray_ && lParam &&
+        (reinterpret_cast<const WINDOWPOS*>(lParam)->flags & SWP_SHOWWINDOW)) {
+        // Includes restores by hotkey and by starting a second instance.
+        closed_to_tray_ = false;
+        if (!backend_.CurrentSettings().tray_icon) RemoveTray();
+    }
     if (uMsg == WM_SHOWWINDOW && wParam) status_.ResumeError();
     if (uMsg == WM_SHOWWINDOW && wParam && first_show_pending_) {
         first_show_pending_ = false;
@@ -769,6 +775,21 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
 }
 
 LRESULT AppWindow::OnClose(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) {
+    const auto action = appui::ResolveClose(backend_.CurrentSettings().close_minimize, exit_requested_,
+                                           [this] { return tray_.EnsureForClose(m_hWnd); });
+    if (action != appui::CloseAction::Exit) {
+        bHandled = TRUE;
+        closed_to_tray_ = action == appui::CloseAction::Tray;
+        if (closed_to_tray_) {
+            ::ShowWindow(m_hWnd, SW_HIDE);
+        } else {
+            // Never hide solely behind a keyboard shortcut after a close.
+            if (!backend_.CurrentSettings().tray_icon) RemoveTray();
+            status_.Error("托盘图标不可用，已改为最小化到任务栏");
+            ::ShowWindow(m_hWnd, ::IsWindowVisible(m_hWnd) ? SW_MINIMIZE : SW_SHOWMINNOACTIVE);
+        }
+        return 0;
+    }
     auto_hide_ = false;
     RemoveTray();
     m_pm.RemoveTranslateAccelerator(this);

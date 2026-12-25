@@ -247,6 +247,12 @@ bool AppWindow::PrepareHotkey(const std::string& hotkey, int* staged_id, std::st
     return true;
 }
 
+void AppWindow::RequestExit() {
+    // Only explicit Exit commands bypass close-to-tray. Defer destruction until
+    // the menu callback unwinds, just like an ordinary click on the close button.
+    if (!exit_requested_) exit_requested_ = ::PostMessageW(m_hWnd, WM_CLOSE, 0, 0) != FALSE;
+}
+
 void AppWindow::SyncTray() {
     if (!backend_.CurrentSettings().auto_hide) tray_.ResumeAutoHide();
     tray_.Sync(m_hWnd, backend_.CurrentSettings().tray_icon);
@@ -264,7 +270,7 @@ void AppWindow::RemoveTray() {
 bool AppWindow::HandleTrayMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     LauncherTray::Action action = LauncherTray::Action::None;
     if (!tray_.HandleMessage(message, wparam, lparam, auto_hide_, &action)) return false;
-    if (backend_.CurrentSettings().tray_icon && !tray_.IsAvailable())
+    if ((backend_.CurrentSettings().tray_icon || closed_to_tray_) && !tray_.IsAvailable())
         status_.Error("系统托盘图标注册失败");
     if (action == LauncherTray::Action::Show) {
         ShowMainWindow();
@@ -272,10 +278,11 @@ bool AppWindow::HandleTrayMessage(UINT message, WPARAM wparam, LPARAM lparam) {
         ShowMainWindow();
         OpenSettingsDialog();
     } else if (action == LauncherTray::Action::Exit) {
-        ::PostMessageW(m_hWnd, WM_CLOSE, 0, 0);
+        RequestExit();
     }
-    // Explorer can restart while the window is hidden and adding the icon can fail.
-    if (!creating_window_ && !tray_.IsAvailable() && !hotkey_registered_ && !::IsWindowVisible(m_hWnd)) {
+    // An explicit close promised a tray icon. Recover even if a hotkey exists.
+    if (!creating_window_ && !tray_.IsAvailable() && (closed_to_tray_ || !hotkey_registered_) &&
+        !::IsWindowVisible(m_hWnd)) {
         ShowMainWindow();
     }
     return true;
