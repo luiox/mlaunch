@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <vector>
+#include <limits>
 
 #include "launcher_core_internal.h"
 
@@ -85,7 +86,7 @@ Group* LauncherBackend::EnsureRecycleBin() {
     Group bin;
     bin.id = kRecycleBinGroupId;
     bin.name = kRecycleBinGroupName;
-    bin.order = max_order + 1;
+    bin.order = max_order == std::numeric_limits<int>::max() ? max_order : max_order + 1;
     bin.hidden = true;
     data_.groups.push_back(std::move(bin));
     launcher::log::Info("recycle bin group created");
@@ -405,6 +406,10 @@ std::string LauncherBackend::AddGroup(const std::string& name, std::string* erro
         }
     }
 
+    if (max_order == std::numeric_limits<int>::max()) {
+        SetError(error, "group order overflow");
+        return {};
+    }
     Group g;
     g.id = GenerateId("group");
     g.name = group_name;
@@ -546,6 +551,19 @@ bool LauncherBackend::UpsertItem(const std::string& group_id, const ItemInput& i
     LaunchItem item = adding ? LaunchItem{} : *found;
     if (adding) item.id = input.id ? *input.id : GenerateId("item");
     item.item_type = input.item_type.value_or(IsSeparatorItem(input.name, input.target_path, input.icon_location) ? "separator" : "app");
+    if (item.id.empty() || (item.item_type != "app" && item.item_type != "separator")) {
+        SetError(error, "invalid item id or type");
+        return false;
+    }
+    if (adding) {
+        for (const auto& existing : data_.groups) {
+            if (std::any_of(existing.items.begin(), existing.items.end(),
+                            [&](const auto& row) { return row.id == item.id; })) {
+                SetError(error, "duplicate item id");
+                return false;
+            }
+        }
+    }
     item.name = Trim(input.name);
     item.alias = Trim(input.alias);
     item.target_path = Trim(input.target_path);

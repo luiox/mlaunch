@@ -141,14 +141,28 @@ inline void SetError(std::string* out, const std::string& msg) {
     }
 }
 
-inline std::string ReadTextFile(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        return {};
+// A failed or partial read is not an empty (corrupt) file. Never replace it with defaults.
+inline std::optional<std::string> ReadFileChecked(const std::filesystem::path& path, std::string* error) {
+    std::error_code ec;
+    const auto expected = std::filesystem::file_size(path, ec);
+    if (ec) {
+        SetError(error, "cannot access file: " + path.u8string());
+        return std::nullopt;
     }
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    return ss.str();
+    std::ifstream in(path, std::ios::binary);
+    std::string bytes;
+    char block[8192];
+    while (in.read(block, sizeof(block))) bytes.append(block, sizeof(block));
+    if (in.bad() || !in.eof() || bytes.size() + in.gcount() != expected) {
+        SetError(error, "cannot read file: " + path.u8string());
+        return std::nullopt;
+    }
+    bytes.append(block, static_cast<std::size_t>(in.gcount()));
+    return bytes;
+}
+
+inline std::string ReadTextFile(const std::filesystem::path& path) {
+    return ReadFileChecked(path, nullptr).value_or(std::string{});
 }
 
 inline bool WriteTextAtomic(const std::filesystem::path& path, const std::string& content, std::string* error) {
@@ -172,17 +186,20 @@ inline bool WriteTextAtomic(const std::filesystem::path& path, const std::string
 }
 
 inline bool BackupCorruptedJson(const std::filesystem::path& path) {
-    if (!std::filesystem::exists(path)) {
-        return false;
-    }
-
     const auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
     auto backup_path = path;
     backup_path += L".bad." + std::to_wstring(timestamp) + L".bak";
 
     std::error_code ec;
-    std::filesystem::copy_file(path, backup_path, std::filesystem::copy_options::overwrite_existing, ec);
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        if (attempt > 0) {
+            backup_path = path;
+            backup_path += L".bad." + std::to_wstring(timestamp) + L"_" + std::to_wstring(attempt) + L".bak";
+        }
+        std::filesystem::copy_file(path, backup_path, std::filesystem::copy_options::none, ec);
+        if (ec != std::errc::file_exists) break;
+    }
     if (ec) {
         launcher::log::Warn("backup failed for corrupted json: " + path.u8string() + " error=" + ec.message());
         return false;
@@ -244,12 +261,15 @@ inline std::string ClassifyBackupName(const std::string& file_name) {
         return {};
     }
     const auto stamp = file_name.substr(prefix_length, file_name.size() - prefix_length - suffix_length);
-    if (stamp.size() == kRollingStampLength && stamp[8] == '-') {
-        return "rolling";
-    }
-    if (stamp.size() == kDailyStampLength) {
-        return "daily";
-    }
+    const auto digits = [&](std::size_t start, std::size_t length) {
+        return std::all_of(stamp.begin() + start, stamp.begin() + start + length,
+                           [](char c) { return c >= '0' && c <= '9'; });
+    };
+    if (stamp.size() == kDailyStampLength && digits(0, 8)) return "daily";
+    // Accept old second-resolution filenames as well as same-second sequence numbers.
+    if ((stamp.size() == kRollingStampLength ||
+         (stamp.size() == kRollingStampLength + 7 && stamp[15] == '_' && digits(16, 6))) &&
+        stamp[8] == '-' && digits(0, 8) && digits(9, 6)) return "rolling";
     return {};
 }
 
@@ -260,11 +280,11 @@ inline void PruneBackups(const std::filesystem::path& backup_dir,
     std::vector<std::string> rolling;
     std::vector<std::string> daily;
     std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(backup_dir, ec)) {
-        if (!entry.is_regular_file()) {
-            continue;
-        }
-        const auto name = entry.path().filename().string();
+    for (std::filesystem::directory_iterator it(backup_dir, ec), end; it != end && !ec; it.increment(ec)) {
+        const bool regular = it->is_regular_file(ec);
+        if (ec) return;
+        if (!regular) continue;
+        const auto name = it->path().filename().u8string();
         const auto kind = ClassifyBackupName(name);
         if (kind == "rolling") {
             rolling.push_back(name);
@@ -273,6 +293,7 @@ inline void PruneBackups(const std::filesystem::path& backup_dir,
         }
     }
 
+    if (ec) return; // Never prune based on a partial directory listing.
     // Stamp names sort lexicographically == chronologically; newest first.
     std::sort(rolling.begin(), rolling.end(), std::greater<std::string>());
     std::sort(daily.begin(), daily.end(), std::greater<std::string>());
