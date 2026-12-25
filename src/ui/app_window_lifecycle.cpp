@@ -209,36 +209,49 @@ bool AppWindow::ParseHotkeyString(const std::string& text, UINT* modifiers, UINT
 }
 
 void AppWindow::RegisterConfiguredHotkey() {
-    if (hotkey_registered_) {
-        ::UnregisterHotKey(m_hWnd, launcher::constants::kAppHotkeyId);
-        hotkey_registered_ = false;
+    if (hotkey_registered_) return;
+    int id = 0;
+    std::string error;
+    if (!PrepareHotkey(backend_.CurrentSettings().hotkey, &id, &error)) {
+        launcher::log::Warn(error);
+        status_.Error(error);
+    } else if (id) {
+        hotkey_id_ = id;
+        hotkey_registered_ = true;
     }
+}
 
-    const std::string hotkey_text = backend_.CurrentSettings().hotkey;
-    if (hotkey_text.empty()) {
-        return;
-    }
+bool AppWindow::PrepareHotkey(const std::string& hotkey, int* staged_id, std::string* error) {
+    *staged_id = 0;
+    if (hotkey.empty()) return true;
 
-    UINT mods = 0;
-    UINT vk = 0;
-    if (!ParseHotkeyString(hotkey_text, &mods, &vk)) {
-        launcher::log::Warn("invalid hotkey text: " + hotkey_text);
-        status_.Warn("全局热键格式无效：" + hotkey_text);
-        return;
+    UINT mods = 0, vk = 0;
+    if (!ParseHotkeyString(hotkey, &mods, &vk)) {
+        *error = "全局热键格式无效：" + hotkey;
+        return false;
     }
-    // XP/Vista 不支持 MOD_NOREPEAT；旧系统失败时只降级标志，不改变组合键。
-    if (!::RegisterHotKey(m_hWnd, launcher::constants::kAppHotkeyId, mods | MOD_NOREPEAT, vk) &&
-        !::RegisterHotKey(m_hWnd, launcher::constants::kAppHotkeyId, mods, vk)) {
-        launcher::log::Warn("register hotkey failed: " + hotkey_text + " err=" + std::to_string(::GetLastError()));
-        status_.Warn("全局热键注册失败（可能被占用）：" + hotkey_text);
-        return;
+    // Different spellings of the same registered combination need no new registration.
+    UINT old_mods = 0, old_vk = 0;
+    if (hotkey_registered_ && ParseHotkeyString(backend_.CurrentSettings().hotkey, &old_mods, &old_vk) &&
+        mods == old_mods && vk == old_vk) return true;
+
+    const int id = hotkey_registered_ && hotkey_id_ == launcher::constants::kAppHotkeyId
+        ? launcher::constants::kAppHotkeyId + 1 : launcher::constants::kAppHotkeyId;
+    // Older Windows versions do not support MOD_NOREPEAT.
+    if (!::RegisterHotKey(m_hWnd, id, mods | MOD_NOREPEAT, vk) &&
+        !::RegisterHotKey(m_hWnd, id, mods, vk)) {
+        *error = "无法注册全局热键，可能已被占用：" + hotkey;
+        return false;
     }
-    hotkey_registered_ = true;
+    *staged_id = id;
+    return true;
 }
 
 void AppWindow::SyncTray() {
     if (!backend_.CurrentSettings().auto_hide) tray_.ResumeAutoHide();
     tray_.Sync(m_hWnd, backend_.CurrentSettings().tray_icon);
+    if (backend_.CurrentSettings().tray_icon && !tray_.IsAvailable())
+        status_.Error("系统托盘图标注册失败");
     if (!creating_window_ && !tray_.IsAvailable() && !hotkey_registered_ && !::IsWindowVisible(m_hWnd)) {
         ShowMainWindow();
     }
@@ -251,6 +264,8 @@ void AppWindow::RemoveTray() {
 bool AppWindow::HandleTrayMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     LauncherTray::Action action = LauncherTray::Action::None;
     if (!tray_.HandleMessage(message, wparam, lparam, auto_hide_, &action)) return false;
+    if (backend_.CurrentSettings().tray_icon && !tray_.IsAvailable())
+        status_.Error("系统托盘图标注册失败");
     if (action == LauncherTray::Action::Show) {
         ShowMainWindow();
     } else if (action == LauncherTray::Action::Settings) {

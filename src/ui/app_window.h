@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "constants.h"
 #include "launcher_core.h"
 #include "launcher_tray.h"
 #include "dialog_manager.h"
@@ -38,9 +39,10 @@ public:
 
     /** @brief 窗口创建后把 PaintManager 缩放对齐到窗口真实 DPI（多显示器场景）。 */
     void AlignDpi();
+    bool LoadBackendData();
 
     /** @brief 按设置同步 HKCU Run 注册表项（开机自启）。静态无状态，可在任意处调用。 */
-    static void ApplyAutorunRegistry(bool enabled);
+    static bool ApplyAutorunRegistry(bool enabled);
     /** @brief 只读后端访问（shell 菜单占位符展开等 UI 侧消费）。 */
     const core::LauncherBackend& backend() const { return backend_; }
     std::string IconSourceForItem(const core::LaunchItem& item) const;
@@ -74,7 +76,7 @@ private:
     };
 
     DuiLib::CControlUI* BuildRootUi();
-    bool LoadBackendData();
+    void RenderLoadedData();
     void RenderGroups();
     void RenderItems();
     void SelectGroupByIndex(int index);
@@ -105,7 +107,6 @@ private:
 
     void UndoLastDelete();
     void ShowBackupRecoveryMenu();
-    void ExecuteBackupCommand(UINT command_id);
     bool IsActiveGroupRecycleBin() const;
 
     bool DeleteActiveGroup();
@@ -133,8 +134,9 @@ private:
 
     /** @brief Re-apply persisted settings: global hotkey, live group panel width. */
     void ApplySettings(const core::Settings& previous);
-    /** @brief (Re)register the configured global hotkey; empty hotkey unregisters. */
+    /** @brief Register a configured hotkey on startup or retry when none is active. */
     void RegisterConfiguredHotkey();
+    bool PrepareHotkey(const std::string& hotkey, int* staged_id, std::string* error);
     /** @brief Parse "Ctrl+Alt+S" style text into Win32 modifier/VK codes. */
     static bool ParseHotkeyString(const std::string& text, UINT* modifiers, UINT* virtual_key);
     /** @brief Toggle main window show/hide (global hotkey action). */
@@ -235,6 +237,7 @@ private:
     bool ui_state_dirty_ = false;
     bool ui_state_timer_active_ = false;
     bool hotkey_registered_ = false;
+    int hotkey_id_ = launcher::constants::kAppHotkeyId;
     LauncherTray tray_;
     bool creating_window_ = true;
     bool first_show_pending_ = true;
