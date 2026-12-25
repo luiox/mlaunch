@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "constants.h"
+#include "auto_hide.h"
 #include "dpi_helper.h"
 #include "window_layout.h"
 #include "utils/string_util.h"
@@ -19,6 +20,8 @@ namespace {
 
 constexpr int kListDragStartThreshold = 4;
 constexpr UINT_PTR kGroupHoverTimer = 0x4E56;
+constexpr UINT_PTR kFocusLossTimer = 0x4E57;
+constexpr UINT kFocusLossDelayMs = 180;
 
 } // namespace
 
@@ -341,16 +344,33 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         if (::GetCapture() == m_hWnd) ::ReleaseCapture();
     }
 
-    if (uMsg == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE && auto_hide_ && !tray_.AutoHidePaused()
-        && (hotkey_registered_ || tray_.IsAvailable())
-        && ::IsWindowVisible(m_hWnd) && !::IsIconic(m_hWnd)) {
-        // 失焦自动隐藏：新激活窗口属于本线程（设置/编辑弹窗、确认框、
-        // 原生菜单、文件对话框）时不隐藏，否则交给热键或托盘唤回。
-        const HWND activating = reinterpret_cast<HWND>(lParam);
-        const DWORD activating_tid = activating != nullptr ? ::GetWindowThreadProcessId(activating, nullptr) : 0;
-        if (activating_tid != ::GetCurrentThreadId()) {
-            HideOrMinimize();
+    // Explorer takes focus on mouse-down, before it starts dragging. WM_ACTIVATE
+    // may not even name the new foreground window across input queues.
+    if (uMsg == WM_ACTIVATE || uMsg == WM_SHOWWINDOW || uMsg == WM_DROPFILES || uMsg == WM_DESTROY) {
+        if (hide_pending_) ::KillTimer(m_hWnd, kFocusLossTimer);
+        hide_pending_ = false;
+        if (uMsg == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE && auto_hide_ &&
+            !tray_.AutoHidePaused() && (hotkey_registered_ || tray_.IsAvailable()) && !HIWORD(wParam)) {
+            hide_started_ = ::GetTickCount();
+            hide_pending_ = ::SetTimer(m_hWnd, kFocusLossTimer, kFocusLossDelayMs, nullptr) != 0;
         }
+    }
+    if (uMsg == WM_TIMER && wParam == kFocusLossTimer) {
+        bHandled = TRUE;
+        if (!hide_pending_ || ::GetTickCount() - hide_started_ < kFocusLossDelayMs) return 0;
+        ::KillTimer(m_hWnd, kFocusLossTimer);
+        hide_pending_ = false;
+        if (!auto_hide_ || tray_.AutoHidePaused() || (!hotkey_registered_ && !tray_.IsAvailable()) ||
+            !::IsWindowVisible(m_hWnd) || ::IsIconic(m_hWnd) || !::IsWindowEnabled(m_hWnd)) return 0;
+        HWND foreground = ::GetForegroundWindow();
+        if (!foreground || ::GetWindowThreadProcessId(foreground, nullptr) == ::GetCurrentThreadId()) return 0;
+        wchar_t name[256]{};
+        if (!::GetClassNameW(foreground, name, ARRAYSIZE(name))) return 0;
+        // A held mouse button may be a drag from another file manager. Do not
+        // retry on release: WM_DROPFILES can arrive after the button goes up.
+        const bool pressed = ((::GetAsyncKeyState(VK_LBUTTON) | ::GetAsyncKeyState(VK_RBUTTON)) & 0x8000) != 0;
+        if (appui::HideAfterFocusLoss(name, pressed)) HideOrMinimize();
+        return 0;
     }
 
     if (uMsg == WM_HOTKEY && hotkey_registered_ && wParam == static_cast<WPARAM>(hotkey_id_)) {

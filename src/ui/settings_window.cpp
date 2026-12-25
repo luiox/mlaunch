@@ -274,7 +274,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     dblclick_check_ = make_check_row(page_behavior, _T("settings_dblclick_check"), _T("双击启动条目（未勾选时单击）"), draft_.double_click_launch);
     hide_check_ = make_check_row(page_behavior, _T("settings_hide_check"), _T("启动条目后最小化窗口"), draft_.execute_hide);
     closemin_check_ = make_check_row(page_behavior, _T("settings_closemin_check"), _T("点击关闭时最小化（从菜单退出）"), draft_.close_minimize);
-    autohide_check_ = make_check_row(page_behavior, _T("settings_autohide_check"), _T("失去焦点时隐藏（热键或托盘唤回）"), draft_.auto_hide);
+    autohide_check_ = make_check_row(page_behavior, _T("settings_autohide_check"), _T("失焦隐藏（桌面、资源管理器除外）"), draft_.auto_hide);
     tray_check_ = make_check_row(page_behavior, _T("settings_tray_check"), _T("显示系统托盘图标"), draft_.tray_icon);
     auto* gap = new CControlUI();
     gap->SetFixedHeight(8);

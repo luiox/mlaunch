@@ -204,6 +204,8 @@ private:
     std::string group_rename_group_id_;
 
     bool auto_hide_ = false;
+    bool hide_pending_ = false;
+    DWORD hide_started_ = 0;
 
     void ApplyPanelSide();
     void ApplyAppearance(const core::Settings* previous);

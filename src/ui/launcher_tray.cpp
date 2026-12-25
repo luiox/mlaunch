@@ -66,7 +66,7 @@ bool LauncherTray::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam, boo
         HMENU menu = ::CreatePopupMenu();
         if (!menu) return true;
         ::AppendMenuW(menu, MF_STRING, kShow, L"显示");
-        if (auto_hide) ::AppendMenuW(menu, MF_STRING | (paused_ ? MF_CHECKED : 0), kPause, L"暂停自动隐藏");
+        if (auto_hide) ::AppendMenuW(menu, MF_STRING | (paused_ ? MF_CHECKED : 0), kPause, L"暂停失焦隐藏");
         ::AppendMenuW(menu, MF_STRING, kSettings, L"设置");
         ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         ::AppendMenuW(menu, MF_STRING, kExit, L"退出");

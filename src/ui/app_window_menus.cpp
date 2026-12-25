@@ -390,7 +390,7 @@ void AppWindow::ShowMainContextMenu(const POINT& screen_point, bool right_align)
     AppendMenuW(menu, sort_flags, launcher::constants::command::kMainSortByCount, L"按使用频率排序");
     AppendMenuW(menu, MF_STRING | (settings.locked ? MF_CHECKED : 0), launcher::constants::command::kMainToggleLock,
                 settings.locked ? L"解除全部锁定" : L"锁定全部布局和顺序");
-    AppendMenuW(menu, MF_STRING | (auto_hide_ ? MF_CHECKED : 0), launcher::constants::command::kMainToggleAutoHide, L"自动隐藏");
+    AppendMenuW(menu, MF_STRING | (auto_hide_ ? MF_CHECKED : 0), launcher::constants::command::kMainToggleAutoHide, L"失去焦点时隐藏");
 
     HMENU convert_menu = CreatePopupMenu();
     AppendMenuW(convert_menu, MF_STRING, launcher::constants::command::kMainConvertRelative, L"自动分析并转为相对路径…");
@@ -1220,7 +1220,7 @@ void AppWindow::ToggleAutoHide() {
     }
     tray_.ResumeAutoHide();
     auto_hide_ = next.auto_hide;
-    status_.Info(auto_hide_ ? "自动隐藏已开启（失焦隐藏，热键或托盘唤回）" : "自动隐藏已关闭");
+    status_.Info(auto_hide_ ? "已开启失焦隐藏，切到桌面或资源管理器仍可拖入文件" : "自动隐藏已关闭");
 }
 
 void AppWindow::ConvertItemPathsMenu(bool to_relative) {
