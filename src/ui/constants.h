@@ -54,9 +54,8 @@ constexpr UINT kMainNewLogoff = 3012;
 constexpr UINT kMainNewShutdown = 3013;
 constexpr UINT kMainNewReboot = 3014;
 
-// 锁定 / 自动隐藏 / 路径转换。
+// 锁定 / 路径转换。
 constexpr UINT kMainToggleLock = 3015;
-constexpr UINT kMainToggleAutoHide = 3016;
 constexpr UINT kMainConvertRelative = 3017;
 constexpr UINT kMainConvertAbsolute = 3018;
 constexpr UINT kMainSortByCount = 3019;
