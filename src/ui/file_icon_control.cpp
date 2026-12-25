@@ -1,4 +1,5 @@
 #include "file_icon_control.h"
+#include "icon_lifetime.h"
 
 #include <Windows.h>
 #include <shellapi.h>
@@ -25,7 +26,7 @@ struct IconLock {
 struct FileIconRequest {
     IconMutex mutex;
     HICON icon = nullptr;
-    bool done = false;
+    appui::IconLifetime lifetime;
     ~FileIconRequest() { if (icon != nullptr) DestroyIcon(icon); }
 };
 
@@ -33,7 +34,6 @@ namespace {
 using Key = std::pair<std::wstring, bool>;
 struct CacheEntry {
     std::shared_ptr<FileIconRequest> request;
-    DWORD created;
     DWORD used;
 };
 struct IconWorker {
@@ -84,18 +84,25 @@ struct IconWorker {
             }
             IconLock lock(request->mutex);
             request->icon = info.hIcon;
-            request->done = true;
+            request->lifetime.Complete(GetTickCount());
         }
     }
     std::shared_ptr<FileIconRequest> Get(const Key& key) {
         IconLock lock(mutex);
-        const DWORD now = GetTickCount();
         auto it = cache.find(key);
-        if (it != cache.end() && now - it->second.created < 30000) {
-            it->second.used = now;
-            return it->second.request;
+        if (it != cache.end()) {
+            // Slow shell requests must not be queued again while still running.
+            // Read the clock after locking: completion may race this lookup.
+            const auto request = it->second.request;
+            IconLock request_lock(request->mutex);
+            const DWORD tick = GetTickCount();
+            if (request->lifetime.Reusable(tick)) {
+                it->second.used = tick;
+                return request;
+            }
+            cache.erase(it);
         }
-        if (it != cache.end()) cache.erase(it);
+        const DWORD now = GetTickCount();
         // Bound retained HICONs and let expired, no-longer-visible requests fall out of the queue.
         if (cache.size() >= 256) {
             auto oldest = std::max_element(cache.begin(), cache.end(), [now](const auto& a, const auto& b) {
@@ -105,10 +112,13 @@ struct IconWorker {
         }
         if (queue.size() >= 256 && queue.front().second.expired()) queue.pop_front();
         auto request = std::make_shared<FileIconRequest>();
-        cache.emplace(key, CacheEntry{request, now, now});
-        queue.emplace_back(key, request);
-        if (ready) SetEvent(ready);
-        else { IconLock request_lock(request->mutex); request->done = true; }
+        cache.emplace(key, CacheEntry{request, now});
+        if (ready) {
+            queue.emplace_back(key, request);
+            SetEvent(ready);
+        } else {
+            request->lifetime.Complete(now);
+        }
         return request;
     }
 };
@@ -156,7 +166,7 @@ void FileIconControl::RequestIcon(bool large) {
     request_ = Worker().Get(Key(path_, large));
     {
         IconLock lock(request_->mutex);
-        if (request_->done) return;
+        if (request_->lifetime.Done()) return;
     }
     if (!pending.timer) pending.timer = ::SetTimer(nullptr, 0, 40, &FileIconControl::PollIcon);
     if (pending.timer) pending.controls.insert(this);
@@ -168,7 +178,7 @@ void CALLBACK FileIconControl::PollIcon(HWND, UINT, UINT_PTR id, DWORD) {
         auto* control = *it;
         {
             IconLock lock(control->request_->mutex);
-            if (!control->request_->done) { ++it; continue; }
+            if (!control->request_->lifetime.Done()) { ++it; continue; }
         }
         it = pending.controls.erase(it);
         control->Invalidate();
@@ -190,7 +200,7 @@ void FileIconControl::PaintStatusImage(DuiLib::UIRender* render) {
     HICON icon = nullptr;
     {
         IconLock lock(request_->mutex);
-        if (request_->done) icon = request_->icon;
+        if (request_->lifetime.Done()) icon = request_->icon;
     }
     if (icon == nullptr) return;
     DrawIconEx(render->GetDC(), rc.left + (width - size) / 2, rc.top + (height - size) / 2,
