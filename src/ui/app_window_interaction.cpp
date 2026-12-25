@@ -424,6 +424,7 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
             const RECT suggested = *reinterpret_cast<const RECT*>(lParam);
             const auto work = appui::MonitorInfo(::MonitorFromRect(&suggested, MONITOR_DEFAULTTONEAREST)).rcWork;
             appui::SetPaintManagerDpi(m_pm, LOWORD(wParam));
+            UpdateWindowIcons(LOWORD(wParam));
             const auto r = ::IsZoomed(m_hWnd) ? work : appui::FitWindow(work, suggested.left, suggested.top,
                 suggested.right - suggested.left, suggested.bottom - suggested.top);
             ::SetWindowPos(m_hWnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,

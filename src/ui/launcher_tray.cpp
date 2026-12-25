@@ -41,6 +41,13 @@ bool LauncherTray::Sync(HWND owner, bool enabled) {
     return available_;
 }
 
+void LauncherTray::RefreshIcon() {
+    if (!owner_ || !available_) return;
+    auto data = IconData(owner_);
+    data.uFlags = NIF_ICON;
+    ::Shell_NotifyIconW(NIM_MODIFY, &data);
+}
+
 void LauncherTray::Remove() {
     if (owner_ && available_) {
         auto data = IconData(owner_);

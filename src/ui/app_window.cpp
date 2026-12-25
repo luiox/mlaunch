@@ -26,6 +26,7 @@
 
 #include "window_layout.h"
 #include "popup_window.h"
+#include "preview_ids.h"
 
 using namespace DuiLib;
 
@@ -345,6 +346,7 @@ LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
     ApplyAppearance(nullptr);
     ApplyPanelSide();
     RestoreUiState();
+    UpdateWindowIcons(appui::QueryWindowDpi(m_hWnd));
     RegisterConfiguredHotkey();
     SyncTray();
     // 自动隐藏开关随设置生效。
@@ -361,9 +363,38 @@ LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
     return 0;
 }
 
+void AppWindow::UpdateWindowIcons(UINT dpi) {
+    if (icon_dpi_ == dpi && small_icon_ && large_icon_) return;
+    // The fork's SetIcon loads both handles at the large system size. Load the
+    // appropriate ICO frames independently, including fractional scaling.
+    auto replace = [&](HICON& owned, WPARAM slot, int logical) {
+        const int size = ::MulDiv(logical, dpi, 96);
+        auto icon = static_cast<HICON>(::LoadImageW(::GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_MLAUNCH),
+                                                   IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
+        if (!icon) return false;
+        ::SendMessageW(m_hWnd, WM_SETICON, slot, reinterpret_cast<LPARAM>(icon));
+        if (owned) ::DestroyIcon(owned);
+        owned = icon;
+        return true;
+    };
+    const bool small_loaded = replace(small_icon_, ICON_SMALL, 16);
+    const bool large_loaded = replace(large_icon_, ICON_BIG, 32);
+    if (small_loaded) tray_.RefreshIcon();
+    icon_dpi_ = small_loaded && large_loaded ? dpi : 0;
+}
+
+void AppWindow::OnFinalMessage(HWND hwnd) {
+    if (small_icon_) ::DestroyIcon(small_icon_);
+    if (large_icon_) ::DestroyIcon(large_icon_);
+    small_icon_ = large_icon_ = nullptr;
+    WindowImplBase::OnFinalMessage(hwnd);
+}
+
 void AppWindow::AlignDpi() {
     restoring_ = false;
-    appui::SetPaintManagerDpi(m_pm, appui::QueryWindowDpi(m_hWnd));
+    const UINT dpi = appui::QueryWindowDpi(m_hWnd);
+    appui::SetPaintManagerDpi(m_pm, dpi);
+    UpdateWindowIcons(dpi);
     UpdateResponsiveLayout();
 }
 

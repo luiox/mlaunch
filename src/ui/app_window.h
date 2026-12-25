@@ -47,6 +47,7 @@ public:
     const core::LauncherBackend& backend() const { return backend_; }
     std::string IconSourceForItem(const core::LaunchItem& item) const;
 
+    void OnFinalMessage(HWND hwnd) override;
     void Notify(DuiLib::TNotifyUI& msg) override;
     LRESULT OnGetMinMaxInfo(UINT, WPARAM, LPARAM, BOOL& handled) override;
     LRESULT OnSize(UINT, WPARAM, LPARAM, BOOL& handled) override;
@@ -214,6 +215,10 @@ private:
     int HoverGroupAt(POINT pt) const;
     std::string hover_group_id_;
     DWORD hover_started_ = 0;
+    void UpdateWindowIcons(UINT dpi);
+    HICON small_icon_ = nullptr;
+    HICON large_icon_ = nullptr;
+    UINT icon_dpi_ = 0;
     void UpdateResponsiveLayout();
     void FitToWorkArea();
     int preferred_panel_width_ = 220;

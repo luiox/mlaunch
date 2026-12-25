@@ -1,3 +1,4 @@
+#define IDI_MLAUNCH 101
 #define IDD_PREVIEW 501
 #define IDC_SUMMARY 502
 #define IDC_DETAILS 503

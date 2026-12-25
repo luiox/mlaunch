@@ -1,6 +1,8 @@
 #include <windows.h>
 #include "preview_ids.h"
 
+IDI_MLAUNCH ICON "res/mlaunch.ico"
+
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION 0,1,1,0
  PRODUCTVERSION 0,1,1,0
