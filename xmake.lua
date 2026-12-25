@@ -1,5 +1,5 @@
 set_project("mlaunch")
-set_version("0.1.1")
+set_version("0.2.0")
 set_xmakever("2.8.3")
 
 add_rules("mode.debug", "mode.release")
