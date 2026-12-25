@@ -1,41 +1,26 @@
-# cpp-duilib-launcher 架构说明
+# mlaunch 架构
 
-## 1. 模块划分
+[构建与测试](../CONTRIBUTING.md) · [数据格式](data_format.md) · [界面回归](ui_flow.md) · [发布](RELEASING.md)
 
-- `AppWindow`：窗口生命周期、DuiLib 消息转发、UI 状态同步。
-- `backend::LauncherBackend`：数据加载/迁移、分组与项目 CRUD、启动执行。
-- `IconManager`：图标来源解析、主题色替换、缓存路径与顶栏图标选择。
-- `StatusPresenter`：底部状态文案与颜色呈现。
-- `FileIconControl`：文件图标渲染与句柄生命周期管理。
-- `launcher::util::string_util`：UTF-8/Wide 字符串转换。
-- `launcher::log`：关键错误与操作日志（`OutputDebugString` + 本地日志文件）。
-- `launcher::constants`：命令 ID、布局阈值、定时器 ID、状态颜色。
+## 从哪里开始读
 
-## 2. 关键交互流程
+| 要修改的行为 | 入口与边界 |
+| --- | --- |
+| 启动、单实例和窗口初始化 | [main.cpp](../src/ui/main.cpp) 先记录启动工作目录，再初始化 DuiLib。`LoadBackendData()` 成功后才创建窗口，随后渲染列表、恢复布局、注册热键并同步托盘和自启。 |
+| 分组与项目增删改、撤销 | [core::LauncherBackend](../src/core/launcher_core.h) 管理数据；[launcher_core.cpp](../src/core/launcher_core.cpp) 处理变更和失败回滚。保存失败时不能留下看似成功的内存状态或日志。 |
+| 读取、备份与导入 | [持久化](../src/core/launcher_core_persistence.cpp) 处理首次加载、备份与恢复；[导入](../src/core/launcher_import.cpp) 负责格式校验、预览和合并；[路径转换](../src/core/portable_path.h) 处理便携路径。 |
+| 项目启动 | [启动逻辑](../src/core/launcher_core_launch.cpp) 通过 `LaunchExecutor` 调用 [Shell 实现](../src/ui/shell_services.cpp)。快捷方式由 `ShortcutResolver` 解析。测试注入替身，不运行真实程序。启动成功但统计保存失败时，只报告保存错误，不重试启动。 |
+| 搜索和列表 | [SearchController](../src/ui/search_controller.cpp) 解析输入并调用 [LauncherSearch](../src/core/launcher_search.cpp)；[ListController](../src/ui/list_controller.cpp) 负责渲染。仅连续文本筛选复用行，快速访问、命令预览、编辑和外观变化都会重建。 |
+| 窗口、菜单和弹窗 | [AppWindow](../src/ui/app_window.cpp) 协调 [交互](../src/ui/app_window_interaction.cpp)、[菜单](../src/ui/app_window_menus.cpp) 和 [生命周期](../src/ui/app_window_lifecycle.cpp)。[DialogManager](../src/ui/dialog_manager.cpp) 管理分组、条目和设置窗口。 |
 
-1. 启动后 `AppWindow::OnCreate` 初始化 DuiLib 控件树。
-2. `LoadBackendData` 调用 `LauncherBackend::Load` 读取 `launcher.v2.json` 与设置文件。
-3. `RenderGroups` / `RenderItems` 根据后端数据渲染列表。
-4. 用户交互（点击、双击、右键、拖拽）在 `Notify` 与 `HandleCustomMessage` 分支处理。
-5. 写入路径统一走后端 `SaveData/SaveSettings`；UI 状态通过防抖定时器落盘。
+## DuiLib 交互注意事项
 
-## 3. 已完成整改点
+- 主窗通过 `Notify` 接收控件通知，通过 `HandleCustomMessage` 处理窗口消息。原生 EDIT 持焦时，键盘消息发给子窗口。需要在消息分发前处理的 Esc、方向键等走 `TranslateAccelerator`，只吞掉已处理的消息。
+- 搜索框从隐藏切到可见时，先完成布局再给焦点。`GetNativeEditWindow()` 返回的句柄只在当前操作中借用，失焦或关闭后不要缓存。
+- 分组和项目用 ID 关联，不能拿筛选前的行号当作新选择。`SelectItem` 会尝试把行滚到可见区域；新行尚未布局时，先记住目标位置，再由 [ItemListUI](../src/ui/ui_controls.cpp) 在滚动范围确定后恢复。
+- 顶栏与弹窗按钮按 DPI 绘制。[文件图标](../src/ui/file_icon_control.cpp) 交由后台线程请求，界面线程通过定时器刷新待完成的控件。更新路径或销毁控件时须取消旧请求的界面订阅。不要让窗口关闭等待可能阻塞的 Shell 扩展。
+- [布局计算](../src/ui/window_layout.h) 与 [DPI 处理](../src/ui/dpi_helper.cpp) 分开。修改尺寸前先区分逻辑单位和物理像素；模拟缩放不能代替真实多屏和输入法验证。
 
-- 统一字符串转换：移除多处重复 `Utf8ToWide/WideToUtf8` 实现。
-- 常量集中管理：命令 ID/颜色/定时器统一至 `constants.h`。
-- 图标解析收敛：从 `AppWindow` 中抽离为 `IconManager`。
-- 消息处理修复：`WM_SIZE`/`WM_MOVE` 触发 `m_pm.NeedUpdate()` 与 UI 状态标记。
-- JSON 异常恢复：`Load` 在版本不匹配或损坏时备份原文件并回退默认数据。
-- 删除分组顺序：删除后合并项目保持源组顺序，并重排组 `order`。
-- 错误日志：关键操作和异常写入调试输出与本地日志文件。
+## 仓库边界
 
-## 4. 第二阶段拆分（已完成）
-
-`AppWindow` 已完成四类职责下沉，并保持原有 UI 与交互行为：
-
-- `UiBuilder`：负责主界面与弹窗控件树构建。
-- `ListController`：负责分组/项目渲染、分组切换、列表命中选择。
-- `SearchController`：负责搜索模式切换、搜索 UI 同步、输入驱动刷新。
-- `DialogManager`：负责分组新增/重命名对话框生命周期与确认流程。
-
-当前 `AppWindow` 主要承担窗口生命周期、消息分发和跨控制器协调，耦合度已明显降低。
+构建目标、源文件和 DuiLib 锁定版本见 [xmake.lua](../xmake.lua)。`mlaunch-core` 不依赖 DuiLib；`mlaunch` 包含 Windows UI、Shell 和 [版本与对话框资源](../src/ui/preview.rc)；`core_tests` 用于非 XP 构建。框架修改在独立的 [DuiLib 仓库](https://github.com/luiox/DuiLib_DuiEditor) 提交。

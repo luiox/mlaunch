@@ -10,12 +10,13 @@
 
 ## 从已验证的 CI 产物创建草稿
 
-在干净的 `main` 上使用 PowerShell 7 和 GitHub CLI。替换示例版本与运行 ID。每次用新的空目录下载；失败时先查明原因，不覆盖旧附件。
+在干净的 `main` 上使用 PowerShell 7 和 GitHub CLI。输入本次发布版本与运行 ID。每次用新的空目录下载；失败时先查明原因，不覆盖旧附件。
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 $repo = 'luiox/mlaunch'
-$tag = 'v0.1.0'
+$tag = Read-Host '版本标签（格式 vX.Y.Z）'
+if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw '版本标签格式错误' }
 $run = Read-Host 'main push 的 Actions run ID'
 $sha = git rev-parse HEAD
 $ci = gh run view $run -R $repo --json event,headSha,headBranch,conclusion,workflowName | ConvertFrom-Json

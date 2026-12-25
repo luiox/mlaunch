@@ -9,13 +9,31 @@
 ```powershell
 git submodule update --init -- third_party/libca
 git switch -c fix/short-description
-xmake f -y -p windows -a x64 -m release --winxp=n --duilib_src=
+xmake f -y -p windows -a x64 -m release --runtimes=MD --winxp=n --duilib_src=
 xmake build -y mlaunch
 xmake build -y core_tests
 xmake run core_tests
 ```
 
 将 `release` 改成 `debug` 可检查另一种配置。默认拉取锁定的 DuiLib。若指定本地 `--duilib_src` 调试，提交前切回默认依赖再测；框架修改请在对应仓库单独提交，并在本仓注明所需提交号。
+
+DuiLib 不是本仓子模块。联调可将配置命令中的 `--duilib_src=` 替换为 `--duilib_src=../DuiLib_DuiEditor`。只需初始化 `third_party/libca`。x64 Release 产物位于 `build/windows/x64/release/`。
+
+- 修改前先看[架构与 DuiLib 注意事项](docs/architecture.md)，涉及持久化时核对[数据格式](docs/data_format.md)。
+- 界面回归按[交互检查步骤](docs/ui_flow.md)执行。可用 `tools/shot.ps1` 辅助截图；回退到屏幕拷贝时可能截到其他窗口，分享前先检查内容。
+- 待处理的问题和改进建议统一放到 [Issues](https://github.com/luiox/mlaunch/issues)，已发布改动见[更新日志](CHANGELOG.md)，不另行维护开发会话记录或多份功能清单。
+
+## 实验性 x86 构建
+
+```powershell
+.\tools\build_xp.ps1
+# 可选：在开发机上使用真实 XP 32 位系统 DLL 副本核对导入表
+python tools/check_xp_pe.py --system-dir D:\XP-SP3\System32 build/windows/x86/release/mlaunch.exe
+```
+
+脚本优先使用同级 DuiLib 源码，可用 `-DuiLibSource` 覆盖；没有同级目录时使用上述锁定包。它从 NuGet 下载并校验 YY-Thunks 1.2.3（也可传入 `-ThunksPackage` 指定本地包），将 XP 兼容对象链接到 x86 Release `/MT`，Windows 子系统版本设为 5.01。输出 `build/windows/x86/release/mlaunch.exe`。测试目标在此配置下关闭，恢复现代构建时重新执行上面的 x64 配置命令。
+
+检查脚本需 Python 3.8+。退出码 0 表示未发现静态阻断项，1 表示有阻断项，2 表示证据不完整（例如缺少 XP DLL）。可重复使用 `--dep-dir` 补充其他依赖目录。静态结果不证明系统兼容；发布前需在真实目标系统或虚拟机上验证启动、中文输入、快捷键、Shell 图标与启动条目。旧 CPU 应具备 SSE2。
 
 ## 提交与验收
 
