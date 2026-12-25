@@ -282,6 +282,7 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     section(_T("提示与分组"));
     notifications_check_ = make_check_row(page_behavior, _T("settings_notifications_check"), _T("显示操作提示"), draft_.show_notifications);
     confirm_reorder_check_ = make_check_row(page_behavior, _T("settings_confirm_reorder_check"), _T("调整顺序前确认"), draft_.confirm_reorder);
+    rename_group_check_ = make_check_row(page_behavior, _T("settings_rename_group_check"), _T("双击分组重命名"), draft_.double_click_rename_group);
     lock_order_check_ = make_check_row(page_behavior, _T("settings_lock_order_check"), _T("锁定分组和条目顺序"), draft_.locked || draft_.lock_order);
     make_num_row(page_behavior, _T("悬停切组（毫秒）"), hover_delay_input_, _T("settings_hover_delay_input"));
     page_behavior->Add(MakeHint(_T("填 0 关闭，或填 100–1500，建议 350。")));
@@ -534,6 +535,7 @@ void SettingsWindow::Confirm() {
     next.execute_hide = hide_check_->IsChecked();
     next.show_notifications = notifications_check_->IsChecked();
     next.confirm_reorder = confirm_reorder_check_->IsChecked();
+    next.double_click_rename_group = rename_group_check_->IsChecked();
     next.autorun = autorun_check_->IsChecked();
     next.start_hidden = starthidden_check_->IsChecked();
     next.close_minimize = closemin_check_->IsChecked();

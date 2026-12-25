@@ -662,7 +662,10 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         if (::PtInRect(&viewport, point)) {
             const int index = HitTestListIndex(groups_list_, point);
             if (index >= 0 && index < static_cast<int>(group_ids_.size())) {
-                StartGroupRename(group_ids_[index]);
+                // Always consume the second click on a row, even when editing is disabled.
+                if (backend_.CurrentSettings().double_click_rename_group) {
+                    StartGroupRename(group_ids_[index]);
+                }
             } else if (index < 0) {
                 OpenGroupDialog(false, std::string());
             } else {

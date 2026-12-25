@@ -97,6 +97,7 @@ struct Settings {
     bool close_minimize = false;
     /// 双击启动模式：单击仅选中、双击启动（默认单击启动，对齐 VB6）。
     bool double_click_launch = false;
+    bool double_click_rename_group = false;
     bool auto_relative_paths = false;
     bool tray_icon = true;
     bool follow_cursor = false;

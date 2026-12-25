@@ -213,6 +213,29 @@ TEST_F(QuickAccessTest, NotificationAndReorderSettingsDefaultForOlderConfigs) {
     }
 }
 
+TEST_F(QuickAccessTest, GroupRenameIsOptInAndIndependentOfDoubleClickLaunch) {
+    EXPECT_FALSE(backend->CurrentSettings().double_click_rename_group);
+    {
+        std::ofstream legacy(base / "nassistant.settings.json", std::ios::binary | std::ios::trunc);
+        legacy << R"({"doubleClickLaunch":true})";
+        ASSERT_TRUE(legacy.good());
+    }
+    const auto reload = [&]() {
+        backend = std::make_unique<core::LauncherBackend>(base, base / L"legacy", &executor, nullptr);
+        return backend->Load(&error);
+    };
+    ASSERT_TRUE(reload()) << error;
+    EXPECT_FALSE(backend->CurrentSettings().double_click_rename_group);
+    for (bool enabled : {true, false}) {
+        auto settings = backend->CurrentSettings();
+        settings.double_click_rename_group = enabled;
+        ASSERT_TRUE(backend->UpdateSettings(settings, &error)) << error;
+        ASSERT_TRUE(reload()) << error;
+        EXPECT_EQ(backend->CurrentSettings().double_click_rename_group, enabled);
+        EXPECT_TRUE(backend->CurrentSettings().double_click_launch);
+    }
+}
+
 TEST_F(QuickAccessTest, NotificationAndReorderSettingsSurviveReload) {
     for (bool notifications : {false, true}) {
         for (bool confirm : {false, true}) {
