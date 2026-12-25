@@ -2,6 +2,10 @@
 
 `C++ + DuiLib + xmake` 实现的键盘启动器（Poner 的 C++ 重写版）。
 
+[下载 Windows x64 版](https://github.com/luiox/mlaunch/releases/latest) · [更新日志](CHANGELOG.md) · [参与贡献](CONTRIBUTING.md) · [反馈问题](https://github.com/luiox/mlaunch/issues/new/choose)
+
+下载 `mlaunch-v版本号-windows-x64.zip`（不是 Source code），完整解压到固定目录后启动 `mlaunch.exe`。需要 x64 Visual C++ 运行库。升级前从菜单退出旧版，备份 `%LOCALAPPDATA%\nassistant`。发布包不含个人数据，不会自动搬迁配置。XP 构建仍属实验性，不在正式发布范围内。
+
 ## 便携路径与迁移
 
 - **主菜单 → 路径转换 → 自动分析并转为相对路径**：先看改动清单，再确认转换。可在同一菜单勾选「新增、编辑或拖入时自动转相对路径」（默认关闭，不追溯已有条目）。
@@ -63,7 +67,7 @@
 在较新的 Windows 上使用 MSVC（本地验证为 VS 2022，含 ATL、Windows SDK）和 xmake。以下以 PowerShell 为例。DuiLib 是独立仓库，不是 mlaunch 的子模块。默认构建和 CI 通过 luiox-repo 的包定义拉取 `xmake.lua` 锁定的 DuiLib 提交 `4014be0`，包含 Win32 DPI、滚动布局、细滑块拖动和原生输入框修复。
 
 ```powershell
-git submodule update --init --recursive
+git submodule update --init -- third_party/libca
 xmake f -y -p windows -a x64 -m release --runtimes=MD --winxp=n --duilib_src=
 xmake build -y mlaunch
 xmake run mlaunch
