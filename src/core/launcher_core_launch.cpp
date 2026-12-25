@@ -109,7 +109,8 @@ LaunchResult LauncherBackend::Launch(const std::string& group_id, const std::str
     const std::int64_t next_used = std::max<std::int64_t>(now_ms, latest + 1);
     const auto previous_count = it->launch_count;
     const auto previous_used = it->last_used_ms;
-    it->launch_count++;
+    // JSON history counters are signed 64-bit values. Never persist a negative count.
+    if (it->launch_count < std::numeric_limits<std::int64_t>::max()) ++it->launch_count;
     it->last_used_ms = next_used;
     std::string save_error;
     if (!SaveData(&save_error)) {

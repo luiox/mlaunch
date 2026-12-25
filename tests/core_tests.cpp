@@ -74,11 +74,11 @@ std::size_t CountBackups(const std::filesystem::path& base, const std::string& k
         if (name.compare(0, 12, "launcher.v2.") != 0) {
             continue;
         }
-        if (name.size() != 12 + 5 + 15 && name.size() != 12 + 5 + 8) {
+        if (name.size() < 17 || name.compare(name.size() - 5, 5, ".json") != 0) {
             continue;
         }
         const auto stamp = name.substr(12, name.size() - 17);
-        const bool rolling = stamp.size() == 15 && stamp[8] == '-';
+        const bool rolling = (stamp.size() == 15 || (stamp.size() == 22 && stamp[15] == '_')) && stamp[8] == '-';
         const bool daily = stamp.size() == 8;
         if (kind == "rolling" && rolling) ++count;
         if (kind == "daily" && daily) ++count;
@@ -260,8 +260,8 @@ TEST(BackendTest, BackupRotationKeepsRecentFiveAndDailySnapshot) {
         ASSERT_TRUE(b.SaveData(&error)) << error;
     }
 
-    EXPECT_GT(CountBackups(base, "rolling"), std::size_t{0});
-    EXPECT_LE(CountBackups(base, "rolling"), std::size_t{5});
+    EXPECT_EQ(CountBackups(base, "rolling"), std::size_t{5});
+    EXPECT_EQ(b.ListBackups().size(), 6u);
     EXPECT_EQ(CountBackups(base, "daily"), std::size_t{1});
 }
 
@@ -1035,8 +1035,7 @@ TEST(BackendTest, BackupRetentionFollowsSettings) {
     std::string error;
     ASSERT_TRUE(b.Load(&error)) << error;
 
-    // 预置 5 份不同日期的 rolling 假快照（真实保存的同秒覆盖会让计数失真，
-    // 用固定历史时间戳隔离验证轮转逻辑本身）。
+    // Include old rolling snapshots without a sequence suffix.
     std::error_code ec;
     std::filesystem::create_directories(base / "backups", ec);
     for (int i = 1; i <= 5; ++i) {
@@ -1053,19 +1052,7 @@ TEST(BackendTest, BackupRetentionFollowsSettings) {
     const auto gid = b.AddGroup("G", &error);
     ASSERT_FALSE(gid.empty()) << error;
 
-    int rolling_count = 0;
-    for (const auto& entry : std::filesystem::directory_iterator(base / "backups", ec)) {
-        const auto name = entry.path().filename().string();
-        if (name.rfind("launcher.v2.") != 0) {
-            continue;
-        }
-        const auto stamp = name.substr(strlen("launcher.v2."), name.size() - strlen("launcher.v2.") - strlen(".json"));
-        if (stamp.size() == 15 && stamp[8] == '-') {
-            ++rolling_count;
-        }
-    }
-    // 保留 2 份：旧的裁掉，本次保存新增 1 份 rolling → 总数为 2。
-    EXPECT_EQ(rolling_count, 2);
+    EXPECT_EQ(CountBackups(base, "rolling"), 2u);
 }
 
 TEST(BackendTest, ConvertItemPathsRoundTripAndIdempotent) {

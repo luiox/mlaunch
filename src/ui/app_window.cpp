@@ -122,10 +122,16 @@ bool AppWindow::LoadBackendData() {
     std::string error;
     if (!backend_.Load(&error)) {
         launcher::log::Error("backend load failed: " + error);
-        status_.Error("数据加载失败：" + error);
+        const auto message = L"无法加载数据或设置，启动已停止。请检查文件和目录权限。\n\n" +
+                             launcher::util::Utf8ToWide(error);
+        ::MessageBoxW(nullptr, message.c_str(), L"mlaunch", MB_OK | MB_ICONERROR);
         return false;
     }
 
+    return true;
+}
+
+void AppWindow::RenderLoadedData() {
     RenderGroups();
     if (!group_ids_.empty()) {
         int selected = 0;
@@ -148,13 +154,7 @@ bool AppWindow::LoadBackendData() {
     launcher::log::Info("backend data loaded");
     status_.Info("就绪");
 
-    if (backend_.ConsumeLastLoadCorrupted()) {
-        ShowBackupRecoveryMenu();
-        return true;
-    }
-
-    // Load() 已在首次启动时迁移 Data.json，之后仅在用户选择“导入数据”时合并。
-    return true;
+    if (backend_.ConsumeLastLoadCorrupted()) ShowBackupRecoveryMenu();
 }
 
 void AppWindow::RenderGroups() {
@@ -204,7 +204,8 @@ void AppWindow::LaunchSelectedItem() {
         return;
     }
 
-    status_.Info(result.message);
+    if (!error.empty()) status_.Error("程序已启动，但使用记录保存失败");
+    else status_.Info(result.message);
     RenderItems();
 
     // 对齐 VB6 原版行为：执行成功后主窗口最小化（进任务栏，可点击还原），而非隐藏。
@@ -274,7 +275,8 @@ void AppWindow::ToggleSelectedItemEnabled() {
 void AppWindow::UndoLastDelete() {
     std::string error;
     if (!backend_.UndoLastDelete(&error)) {
-        status_.Warn(error.empty() ? "没有可撤销的删除" : ("撤销失败：" + error));
+        if (error.empty() || error == "no deletion to undo") status_.Warn("没有可撤销的删除");
+        else status_.Error("撤销失败：" + error);
         return;
     }
     RenderGroups();
@@ -335,18 +337,19 @@ LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
 
     DragAcceptFiles(m_hWnd, TRUE);
 
-    // 先加载数据与设置，RestoreUiState 才能用设置里的默认分组栏宽度。
-    LoadBackendData();
+    // 数据已在创建窗口前加载；先应用提示偏好，再显示初始状态。
+    status_.SetEnabled(backend_.CurrentSettings().show_notifications);
+    RenderLoadedData();
     ApplyAppearance(nullptr);
     ApplyPanelSide();
-    status_.SetEnabled(backend_.CurrentSettings().show_notifications);
     RestoreUiState();
     RegisterConfiguredHotkey();
     SyncTray();
     // 自动隐藏开关随设置生效。
     auto_hide_ = backend_.CurrentSettings().auto_hide;
     // 开机自启注册表每次启动按设置对齐（exe 挪位后修正路径/清残留）。
-    ApplyAutorunRegistry(backend_.CurrentSettings().autorun);
+    if (!ApplyAutorunRegistry(backend_.CurrentSettings().autorun))
+        status_.Error("同步开机自启失败，请检查系统权限");
 
     __InitWindow();
     appui::EnableWindowShadow(m_hWnd);
@@ -396,6 +399,7 @@ LRESULT AppWindow::OnGetMinMaxInfo(UINT, WPARAM, LPARAM lp, BOOL& handled) {
 
 LRESULT AppWindow::OnSize(UINT, WPARAM type, LPARAM, BOOL& handled) {
     // 主窗没有圆角，不在每次拖动时重建窗口区域。保留 manager 的 WM_SIZE 重排。
+    if (type != SIZE_MINIMIZED) status_.ResumeError();
     if (type != SIZE_MINIMIZED && !restoring_) {
         UpdateResponsiveLayout();
         MarkUiStateDirty();
@@ -782,9 +786,11 @@ void AppWindow::ApplyAppearance(const core::Settings* previous) {
 
 void AppWindow::ApplySettings(const core::Settings& previous) {
     status_.SetEnabled(backend_.CurrentSettings().show_notifications);
-    RegisterConfiguredHotkey();
+    if (!hotkey_registered_ && !backend_.CurrentSettings().hotkey.empty())
+        RegisterConfiguredHotkey();
     SyncTray();
-    ApplyAutorunRegistry(backend_.CurrentSettings().autorun);
+    if (!ApplyAutorunRegistry(backend_.CurrentSettings().autorun))
+        status_.Error("同步开机自启失败，请检查系统权限");
 
     auto_hide_ = backend_.CurrentSettings().auto_hide;
 
@@ -839,13 +845,14 @@ void AppWindow::ApplySettings(const core::Settings& previous) {
     m_pm.NeedUpdate();
 }
 
-void AppWindow::ApplyAutorunRegistry(bool enabled) {
+bool AppWindow::ApplyAutorunRegistry(bool enabled) {
     // 开机自启 = HKCU Run 键注册表项；每次启动按设置同步（exe 挪位后自愈路径）。
     HKEY key = nullptr;
-    if (::RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-                          0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS) {
-        launcher::log::Warn("autorun: open Run key failed err=" + std::to_string(::GetLastError()));
-        return;
+    const LSTATUS open_status = ::RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+                          0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr);
+    if (open_status != ERROR_SUCCESS) {
+        launcher::log::Warn("autorun: open Run key failed err=" + std::to_string(open_status));
+        return false;
     }
     if (enabled) {
         wchar_t exe_path[MAX_PATH] = {};
@@ -853,19 +860,27 @@ void AppWindow::ApplyAutorunRegistry(bool enabled) {
         if (path_len == 0 || path_len == MAX_PATH) {
             launcher::log::Warn("autorun: GetModuleFileName failed err=" + std::to_string(::GetLastError()));
             ::RegCloseKey(key);
-            return;
+            return false;
         }
         const std::wstring value = L"\"" + std::wstring(exe_path, path_len) + L"\"";
         const LSTATUS status = ::RegSetValueExW(key, L"mlaunch", 0, REG_SZ, reinterpret_cast<const BYTE*>(value.c_str()),
                                                  static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
         if (status != ERROR_SUCCESS) {
             launcher::log::Warn("autorun: RegSetValueEx failed err=" + std::to_string(status));
+            ::RegCloseKey(key);
+            return false;
         }
     } else {
         // 关闭/默认态都删除，顺带清掉历史遗留项。
-        ::RegDeleteValueW(key, L"mlaunch");
+        const LSTATUS status = ::RegDeleteValueW(key, L"mlaunch");
+        if (status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND) {
+            launcher::log::Warn("autorun: RegDeleteValue failed err=" + std::to_string(status));
+            ::RegCloseKey(key);
+            return false;
+        }
     }
     ::RegCloseKey(key);
+    return true;
 }
 
 LRESULT AppWindow::OnNcHitTest(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) {

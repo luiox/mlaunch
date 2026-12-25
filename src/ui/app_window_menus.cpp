@@ -231,7 +231,7 @@ struct PreviewDialog {
 void AppWindow::ShowBackupRecoveryMenu() {
     const auto backups = backend_.ListBackups();
     if (backups.empty()) {
-        status_.Warn("数据损坏且无可用备份");
+        status_.Error("数据损坏且无可用备份");
         return;
     }
 
@@ -260,12 +260,7 @@ void AppWindow::ShowBackupRecoveryMenu() {
     const UINT command_id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, menu_point.x, menu_point.y, 0, m_hWnd, nullptr);
     DestroyMenu(menu);
 
-    if (command_id != 0) {
-        ExecuteBackupCommand(command_id);
-    }
-}
-
-void AppWindow::ExecuteBackupCommand(UINT command_id) {
+    // Restore the file actually shown, even if the directory changed while the menu was open.
     if (command_id == launcher::constants::command::kBackupStartFresh) {
         status_.Warn("已保留全新数据；原备份仍在 backups/ 目录");
         return;
@@ -275,8 +270,7 @@ void AppWindow::ExecuteBackupCommand(UINT command_id) {
     }
 
     const auto index = static_cast<int>(command_id - launcher::constants::command::kBackupRestoreBase);
-    const auto backups = backend_.ListBackups();
-    if (index < 0 || index >= static_cast<int>(backups.size())) {
+    if (index < 0 || index >= static_cast<int>(added)) {
         status_.Error("备份项已不可用");
         return;
     }

@@ -256,14 +256,16 @@ private:
 
     std::string GenerateId(const std::string& prefix);
     LauncherData DefaultLauncherData() const;
-    Settings ParsePonerCfg(const std::filesystem::path& cfg_path) const;
+    Settings ParsePonerCfg(const std::string& text) const;
     std::string SerializeCurrentData() const;
     std::optional<ImportPlan> BuildImportPlan(const std::filesystem::path& path, std::string* error);
     bool EnsureLoaded(std::string* error) const;
     Group* FindGroup(const std::string& group_id);
     const Group* FindGroup(const std::string& group_id) const;
     Group* EnsureRecycleBin();
-    void RotateBackupsBeforeSave() const;
+    bool SnapshotBeforeSave(std::filesystem::path& rolling, std::string* error) const;
+    // Legacy Poner JSON is only accepted when importing, never for primary data or recovery.
+    std::optional<LauncherData> ParseDataset(std::string text, bool* legacy, std::string* error);
     void AppendJournal(const std::string& action, const std::string& detail) const;
 
     struct DeletedItemSnapshot {

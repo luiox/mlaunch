@@ -78,13 +78,9 @@ LauncherData LauncherBackend::DefaultLauncherData() const {
     return data;
 }
 
-Settings LauncherBackend::ParsePonerCfg(const std::filesystem::path& cfg_path) const {
+Settings LauncherBackend::ParsePonerCfg(const std::string& text) const {
     Settings settings;
-    std::ifstream in(cfg_path);
-    if (!in) {
-        return settings;
-    }
-
+    std::istringstream in(text);
     std::map<std::string, std::string> values;
     std::string line;
     while (std::getline(in, line)) {
@@ -117,174 +113,130 @@ Settings LauncherBackend::ParsePonerCfg(const std::filesystem::path& cfg_path) c
 }
 
 bool LauncherBackend::Load(std::string* error) {
-    static constexpr int kSupportedDataVersion = 2;
+    loaded_ = false;
+    last_load_corrupted_ = false;
 
     std::error_code ec;
     std::filesystem::create_directories(base_dir_, ec);
+    if (ec) { SetError(error, "cannot create data directory: " + base_dir_.u8string()); return false; }
+    const bool exists = std::filesystem::exists(data_path_, ec);
+    if (ec) { SetError(error, "cannot access launcher data"); return false; }
+    const bool has_settings = std::filesystem::exists(settings_path_, ec);
+    if (ec) { SetError(error, "cannot access settings"); return false; }
 
     // A shortcut can start in a different directory. Prefer the original launch
     // directory, then try the executable's directory as a pair (data + cfg).
     // Do not mix files from two installations or rescan on every startup.
     auto source = legacy_root_;
     if (!app_dir_.empty() && app_dir_ != source &&
-        (!std::filesystem::exists(data_path_, ec) || !std::filesystem::exists(settings_path_, ec)) &&
+        (!exists || !has_settings) &&
         !std::filesystem::exists(source / "Data.json", ec) &&
         !std::filesystem::exists(source / "Poner.cfg", ec) &&
         std::filesystem::is_regular_file(app_dir_ / "Data.json", ec)) {
         source = app_dir_;
     }
 
-    // 损坏/版本不兼容的统一恢复路径：备份原文件、移除、回退默认数据。
-    auto recover_with_defaults = [&]() {
-        if (!BackupCorruptedJson(data_path_)) {
-            SetError(error, "cannot back up corrupt data");
-            return false;
-        }
-        // Remove the unusable file so the upcoming default-save does not
-        // rotate corrupted content into the backup directory.
-        std::filesystem::remove(data_path_, ec);
-        last_load_corrupted_ = true;
-        data_ = DefaultLauncherData();
-        data_.version = kSupportedDataVersion;
-        return SaveData(error);
-    };
-
-    if (std::filesystem::exists(data_path_)) {
-        auto raw = ReadTextFile(data_path_);
-        if (!raw.empty()) {
-            std::string parse_error;
-            auto parsed = ParseJsonText(raw, &parse_error);
-            if (!parsed) {
-                launcher::log::Error("parse launcher.v2.json failed: " + parse_error);
-                if (!recover_with_defaults()) {
-                    return false;
-                }
-                loaded_ = true;
-                return true;
-            }
-
-            ca::json::JsonDocument doc = std::move(*parsed);
-            const auto& root = doc.root();
-
-            data_.version = GetInt(root, "version", kSupportedDataVersion);
-            if (data_.version != kSupportedDataVersion) {
-                launcher::log::Warn("incompatible launcher.v2.json version=" + std::to_string(data_.version));
-                if (!recover_with_defaults()) {
-                    return false;
-                }
-                loaded_ = true;
-                return true;
-            }
-
-            data_.groups.clear();
-            const auto* groups = FindField(root, "groups");
-            if (groups == nullptr || !groups->is_array()) {
-                data_ = DefaultLauncherData();
-            } else {
-                for (const auto& jg : groups->as_array()) {
-                    Group g;
-                    g.id = GetStr(jg, "id", GenerateId("group"));
-                    g.name = GetStr(jg, "name", std::string("Common"));
-                    g.order = GetInt(jg, "order", 0);
-                    g.hidden = GetBool(jg, "hidden", false);
-                    if (const auto* items = FindField(jg, "items"); items != nullptr && items->is_array()) {
-                        for (const auto& ji : items->as_array()) {
-                            LaunchItem item;
-                            item.id = GetStr(ji, "id", GenerateId("item"));
-                            item.item_type = GetStr(ji, "itemType", std::string("app"));
-                            item.name = GetStr(ji, "name", std::string());
-                            item.target_path = GetStr(ji, "targetPath", std::string());
-                            item.icon_location = GetStr(ji, "iconLocation", std::string());
-                            item.pinned = GetBool(ji, "pinned", false);
-                            item.last_used_ms = static_cast<std::int64_t>(GetU64(ji, "lastUsedMs", 0));
-                            item.alias = GetStr(ji, "alias", std::string());
-                            item.working_dir = GetStr(ji, "workingDir", std::string());
-                            item.arguments = GetStr(ji, "arguments", std::string());
-                            item.launch_count = GetU64(ji, "launchCount", 0);
-                            item.enabled = GetBool(ji, "enabled", true);
-                            g.items.push_back(std::move(item));
-                        }
-                    }
-                    data_.groups.push_back(std::move(g));
-                }
-            }
-            if (data_.groups.empty()) {
-                data_ = DefaultLauncherData();
-                if (!SaveData(error)) {
-                    return false;
-                }
-            }
+    bool recover = false;
+    if (exists) {
+        auto raw = ReadFileChecked(data_path_, error);
+        if (!raw) return false;
+        std::string reason;
+        auto parsed = ParseDataset(std::move(*raw), nullptr, &reason);
+        if (parsed) {
+            data_ = std::move(*parsed);
+        } else {
+            launcher::log::Warn("invalid launcher data: " + reason);
+            recover = true;
+            data_ = DefaultLauncherData();
         }
     } else {
         const auto legacy_data_path = source / "Data.json";
-        if (std::filesystem::exists(legacy_data_path)) {
+        const bool has_legacy = std::filesystem::exists(legacy_data_path, ec);
+        if (ec) { SetError(error, "cannot access Data.json"); return false; }
+        if (has_legacy) {
             auto plan = BuildImportPlan(legacy_data_path, error);
             if (!plan) return false;
             data_ = std::move(plan->incoming);
         } else {
             data_ = DefaultLauncherData();
         }
-        if (!SaveData(error)) return false;
     }
 
-    if (std::filesystem::exists(settings_path_)) {
-        auto raw = ReadTextFile(settings_path_);
-        if (!raw.empty()) {
-            std::string parse_error;
-            auto parsed = ParseJsonText(raw, &parse_error);
-            if (!parsed) {
-                SetError(error, std::string("parse settings failed: ") + parse_error);
-                return false;
-            }
-            ca::json::JsonDocument doc = std::move(*parsed);
-            const auto& root = doc.root();
-            settings_.hotkey = GetStr(root, "hotkey", std::string("Alt+1"));
-            settings_.window_title = GetStr(root, "windowTitle", std::string("Poner"));
-            settings_.execute_hide = GetBool(root, "executeHide", true);
-            settings_.show_notifications = GetBool(root, "showNotifications", true);
-            settings_.confirm_reorder = GetBool(root, "confirmReorder", true);
-            const bool legacy_lock = GetBool(root, "locked", false);
-            settings_.lock_position = GetBool(root, "lockPosition", legacy_lock);
-            settings_.lock_size = GetBool(root, "lockSize", legacy_lock);
-            settings_.lock_order = GetBool(root, "lockOrder", legacy_lock);
-            settings_.groups_on_right = GetBool(root, "groupsOnRight", false);
-            settings_.hover_delay_ms = GetInt(root, "hoverDelayMs", 0);
-            settings_.snap_edges = GetBool(root, "snapEdges", false);
-            settings_.font_size = GetInt(root, "fontSize", 14);
-            settings_.opacity_percent = GetInt(root, "opacityPercent", 100);
-            settings_.theme = GetInt(root, "theme", 0);
-            settings_.command_mode = GetBool(root, "commandMode", false);
-            settings_.search_engine = GetInt(root, "searchEngine", 0);
-            settings_.icon_size = GetInt(root, "iconSize", 20);
-            settings_.list_density = GetInt(root, "listDensity", 1);
-            NormalizeAppearance(settings_);
-            settings_.auto_hide = GetBool(root, "autoHide", false);
-            settings_.autorun = GetBool(root, "autorun", false);
-            settings_.start_hidden = GetBool(root, "startHidden", false);
-            settings_.close_minimize = GetBool(root, "closeMinimize", false);
-            settings_.auto_relative_paths = GetBool(root, "autoRelativePaths", false);
-            settings_.tray_icon = GetBool(root, "trayIcon", true);
-            settings_.follow_cursor = GetBool(root, "followCursor", false);
-            settings_.double_click_launch = GetBool(root, "doubleClickLaunch", false);
-            settings_.backup_rolling_count = static_cast<int>(GetInt(root, "backupRollingCount", 5));
-            settings_.backup_daily_days = static_cast<int>(GetInt(root, "backupDailyDays", 30));
-            if (const auto* cg = FindField(root, "currentGroup"); cg != nullptr && cg->is_string()) {
-                settings_.current_group = ToStdString(cg->as_string());
-            }
-            settings_.group_panel_width = GetF64(root, "groupPanelWidth", 220.0);
-            settings_.main_window_width = GetF64(root, "mainWindowWidth", 1040.0);
-            settings_.main_window_height = GetF64(root, "mainWindowHeight", 700.0);
+    settings_ = Settings{};
+    if (has_settings) {
+        auto raw = ReadFileChecked(settings_path_, error);
+        if (!raw) return false;
+        std::string parse_error;
+        auto parsed = ParseJsonText(*raw, &parse_error);
+        if (!parsed || !parsed->root().is_object()) {
+            SetError(error, "invalid nassistant.settings.json: " + parse_error);
+            return false;
         }
+        const auto& root = parsed->root();
+        settings_.hotkey = GetStr(root, "hotkey", std::string("Alt+1"));
+        settings_.window_title = GetStr(root, "windowTitle", std::string("Poner"));
+        settings_.execute_hide = GetBool(root, "executeHide", true);
+        settings_.show_notifications = GetBool(root, "showNotifications", true);
+        settings_.confirm_reorder = GetBool(root, "confirmReorder", true);
+        const bool legacy_lock = GetBool(root, "locked", false);
+        settings_.lock_position = GetBool(root, "lockPosition", legacy_lock);
+        settings_.lock_size = GetBool(root, "lockSize", legacy_lock);
+        settings_.lock_order = GetBool(root, "lockOrder", legacy_lock);
+        settings_.groups_on_right = GetBool(root, "groupsOnRight", false);
+        settings_.hover_delay_ms = GetInt(root, "hoverDelayMs", 0);
+        settings_.snap_edges = GetBool(root, "snapEdges", false);
+        settings_.font_size = GetInt(root, "fontSize", 14);
+        settings_.opacity_percent = GetInt(root, "opacityPercent", 100);
+        settings_.theme = GetInt(root, "theme", 0);
+        settings_.command_mode = GetBool(root, "commandMode", false);
+        settings_.search_engine = GetInt(root, "searchEngine", 0);
+        settings_.icon_size = GetInt(root, "iconSize", 20);
+        settings_.list_density = GetInt(root, "listDensity", 1);
+        NormalizeAppearance(settings_);
+        settings_.auto_hide = GetBool(root, "autoHide", false);
+        settings_.autorun = GetBool(root, "autorun", false);
+        settings_.start_hidden = GetBool(root, "startHidden", false);
+        settings_.close_minimize = GetBool(root, "closeMinimize", false);
+        settings_.auto_relative_paths = GetBool(root, "autoRelativePaths", false);
+        settings_.tray_icon = GetBool(root, "trayIcon", true);
+        settings_.follow_cursor = GetBool(root, "followCursor", false);
+        settings_.double_click_launch = GetBool(root, "doubleClickLaunch", false);
+        settings_.backup_rolling_count = static_cast<int>(GetInt(root, "backupRollingCount", 5));
+        settings_.backup_daily_days = static_cast<int>(GetInt(root, "backupDailyDays", 30));
+        if (const auto* cg = FindField(root, "currentGroup"); cg != nullptr && cg->is_string()) {
+            settings_.current_group = ToStdString(cg->as_string());
+        }
+        settings_.group_panel_width = GetF64(root, "groupPanelWidth", 220.0);
+        settings_.main_window_width = GetF64(root, "mainWindowWidth", 1040.0);
+        settings_.main_window_height = GetF64(root, "mainWindowHeight", 700.0);
     } else {
         const auto cfg = source / "Poner.cfg";
-        if (std::filesystem::exists(cfg)) {
-            settings_ = ParsePonerCfg(cfg);
+        const bool has_cfg = std::filesystem::exists(cfg, ec);
+        if (ec) { SetError(error, "cannot access Poner.cfg"); return false; }
+        if (has_cfg) {
+            auto text = ReadFileChecked(cfg, error);
+            if (!text) return false;
+            settings_ = ParsePonerCfg(*text);
         }
         if (!SaveSettings(error)) {
             return false;
         }
     }
 
+    // A settings error must not consume the one opportunity to offer recovery.
+    if (recover) {
+        if (!BackupCorruptedJson(data_path_)) {
+            SetError(error, "cannot back up corrupt data");
+            return false;
+        }
+        // Keep the original until atomic replacement, and out of normal backup rotation.
+        if (!WriteTextAtomic(data_path_, SerializeCurrentData(), error)) return false;
+        last_load_corrupted_ = true;
+    } else if (!exists && !SaveData(error)) {
+        return false;
+    }
+    has_last_deleted_ = false;
+    last_deleted_ = {};
     loaded_ = true;
     return true;
 }
@@ -329,8 +281,19 @@ std::string LauncherBackend::SerializeCurrentData() const {
 }
 
 bool LauncherBackend::SaveData(std::string* error) const {
-    RotateBackupsBeforeSave();
-    return WriteTextAtomic(data_path_, SerializeCurrentData(), error);
+    std::filesystem::path rolling;
+    if (!SnapshotBeforeSave(rolling, error)) return false;
+    if (!WriteTextAtomic(data_path_, SerializeCurrentData(), error)) {
+        // Repeated failed attempts must not evict older, useful restore points.
+        std::error_code ec;
+        if (!rolling.empty()) std::filesystem::remove(rolling, ec);
+        return false;
+    }
+    if (!rolling.empty()) {
+        PruneBackups(rolling.parent_path(), std::clamp(settings_.backup_rolling_count, 2, 20),
+                     std::clamp(settings_.backup_daily_days, 3, 90));
+    }
+    return true;
 }
 
 bool LauncherBackend::SaveSettings(std::string* error) const {
@@ -387,32 +350,43 @@ bool LauncherBackend::EnsureLoaded(std::string* error) const {
     return true;
 }
 
-void LauncherBackend::RotateBackupsBeforeSave() const {
+bool LauncherBackend::SnapshotBeforeSave(std::filesystem::path& rolling, std::string* error) const {
     std::error_code ec;
-    if (!std::filesystem::exists(data_path_, ec)) {
-        return;
-    }
-
-    const auto backup_dir = base_dir_ / "backups";
-    std::filesystem::create_directories(backup_dir, ec);
+    const bool exists = std::filesystem::exists(data_path_, ec);
+    if (!exists && !ec) return true; // Initial installation.
+    const auto dir = base_dir_ / "backups";
+    const auto fail = [&]() {
+        SetError(error, "无法创建数据备份，未覆盖当前文件。请检查备份目录和磁盘空间。");
+        return false;
+    };
+    if (ec) return fail();
+    auto previous = ReadFileChecked(data_path_, error);
+    if (!previous || previous->empty()) return fail();
+    std::filesystem::create_directories(dir, ec);
+    if (ec) return fail();
 
     const auto now = std::chrono::system_clock::now();
+    const auto daily = dir / ("launcher.v2." + FormatDateStamp(now) + ".json");
+    const bool has_daily = std::filesystem::exists(daily, ec);
+    if (ec || (has_daily && !std::filesystem::is_regular_file(daily, ec))) return fail();
+    if (!has_daily && !WriteTextAtomic(daily, *previous, error)) return fail();
 
-    auto copy_backup = [&](const std::string& file_name) {
-        std::error_code copy_ec;
-        std::filesystem::copy_file(data_path_, backup_dir / file_name,
-            std::filesystem::copy_options::overwrite_existing, copy_ec);
-        if (copy_ec) {
-            launcher::log::Warn("backup copy failed: " + file_name + " error=" + copy_ec.message());
-        }
-    };
-
-    copy_backup("launcher.v2." + FormatFileStamp(now) + ".json");
-    copy_backup("launcher.v2." + FormatDateStamp(now) + ".json");
-
-    PruneBackups(backup_dir,
-                 static_cast<std::size_t>(settings_.backup_rolling_count),
-                 static_cast<std::size_t>(settings_.backup_daily_days));
+    // Choose a sequence after the newest sibling, even when retention has removed
+    // the first snapshot of this second or the launcher has just restarted.
+    const std::string prefix = "launcher.v2." + FormatFileStamp(now);
+    int sequence = 0;
+    for (std::filesystem::directory_iterator it(dir, ec), end; it != end && !ec; it.increment(ec)) {
+        const auto name = it->path().filename().u8string();
+        if (name.compare(0, prefix.size(), prefix) || ClassifyBackupName(name) != "rolling") continue;
+        const int suffix = name[prefix.size()] == '_' ? std::stoi(name.substr(prefix.size() + 1, 6)) : 0;
+        sequence = std::max(sequence, suffix + 1);
+    }
+    if (ec || sequence > 999999) return fail();
+    char suffix[8]{};
+    if (sequence) std::snprintf(suffix, sizeof(suffix), "_%06d", sequence);
+    rolling = dir / (prefix + suffix + ".json");
+    if (!WriteTextAtomic(rolling, *previous, error)) return fail();
+    return true;
 }
 
 void LauncherBackend::AppendJournal(const std::string& action, const std::string& detail) const {
@@ -500,10 +474,9 @@ std::vector<BackupEntry> LauncherBackend::ListBackups() const {
         return out;
     }
 
-    for (const auto& entry : std::filesystem::directory_iterator(backup_dir, ec)) {
-        if (!entry.is_regular_file()) {
-            continue;
-        }
+    for (std::filesystem::directory_iterator it(backup_dir, ec), end; it != end && !ec; it.increment(ec)) {
+        const auto& entry = *it;
+        if (!entry.is_regular_file(ec)) continue;
         const auto name = entry.path().filename().u8string();
         const auto kind = ClassifyBackupName(name);
         if (kind.empty()) {
@@ -523,6 +496,10 @@ std::vector<BackupEntry> LauncherBackend::ListBackups() const {
     }
 
     std::sort(out.begin(), out.end(), [](const BackupEntry& lhs, const BackupEntry& rhs) {
+        // The daily snapshot represents the start of its day, not the latest save.
+        const auto date = lhs.name.compare(12, 8, rhs.name, 12, 8);
+        if (date) return date > 0;
+        if (lhs.kind != rhs.kind) return lhs.kind == "rolling";
         return lhs.name > rhs.name;
     });
     return out;
@@ -533,34 +510,21 @@ bool LauncherBackend::RestoreFromBackup(const std::filesystem::path& backup_path
         return false;
     }
 
-    std::error_code ec;
-    if (!std::filesystem::exists(backup_path, ec)) {
-        SetError(error, "backup file not found");
+    auto raw = ReadFileChecked(backup_path, error);
+    if (!raw) return false;
+    auto candidate = ParseDataset(std::move(*raw), nullptr, error);
+    if (!candidate) return false;
+
+    std::swap(data_, *candidate);
+    if (!SaveData(error)) {
+        std::swap(data_, *candidate);
         return false;
     }
-
-    const auto content = ReadTextFile(backup_path);
-    bool valid = false;
-    auto parsed = ParseJsonText(content, nullptr);
-    if (parsed) {
-        const auto& root = parsed->root();
-        const auto* version = FindField(root, "version");
-        const auto* groups = FindField(root, "groups");
-        valid = version != nullptr && version->is_number() && version->as_int_or(0) == 2 &&
-                groups != nullptr && groups->is_array();
-    }
-    if (!valid) {
-        SetError(error, "backup file is not a valid v2 dataset");
-        return false;
-    }
-
-    if (!WriteTextAtomic(data_path_, content, error)) {
-        return false;
-    }
-
-    AppendJournal("restore_backup", "from=" + backup_path.filename().u8string());
+    has_last_deleted_ = false;
+    last_deleted_ = {};
     last_load_corrupted_ = false;
-    return Load(error);
+    AppendJournal("restore_backup", "from=" + backup_path.filename().u8string());
+    return true;
 }
 
 std::string LauncherBackend::ComputeDataMd5Hex(std::string* error) const {

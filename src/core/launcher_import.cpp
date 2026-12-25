@@ -49,14 +49,8 @@ std::optional<ImportPlan> LauncherBackend::PreviewImport(const std::filesystem::
     return BuildImportPlan(path, error);
 }
 
-std::optional<ImportPlan> LauncherBackend::BuildImportPlan(const std::filesystem::path& path, std::string* error) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) { SetError(error, "cannot open import file"); return std::nullopt; }
-    std::ostringstream stream;
-    stream << file.rdbuf();
-    if (file.bad()) { SetError(error, "cannot read import file"); return std::nullopt; }
+std::optional<LauncherData> LauncherBackend::ParseDataset(std::string text, bool* legacy, std::string* error) {
     std::string parse_error;
-    auto text = stream.str();
     if (!DecodeBackupText(text)) {
         SetError(error, "invalid or unsupported text encoding"); return std::nullopt;
     }
@@ -65,31 +59,19 @@ std::optional<ImportPlan> LauncherBackend::BuildImportPlan(const std::filesystem
         SetError(error, "invalid import JSON: " + parse_error); return std::nullopt;
     }
     const auto& root = parsed->root();
-    ImportPlan plan;
-    plan.original = SerializeCurrentData();
-    plan.merged = data_;
-    plan.incoming.version = 2;
-    plan.incoming.groups.clear();
-    std::unordered_set<std::string> group_ids, item_ids, used_groups, used_items;
-    for (const auto& group : data_.groups) {
-        used_groups.insert(group.id);
-        for (const auto& item : group.items) used_items.insert(item.id);
-    }
-    auto NewId = [&](const char* prefix, std::unordered_set<std::string>& used) {
-        auto id = GenerateId(prefix);
-        while (!used.insert(id).second) id = GenerateId(prefix);
-        return id;
-    };
+    LauncherData incoming;
     const auto* version = FindField(root, "version");
     const auto* groups = FindField(root, "groups");
-    plan.legacy = !version && !groups;
-    if (!plan.legacy) {
+    const bool is_legacy = legacy && !version && !groups;
+    if (legacy) *legacy = is_legacy;
+    if (!is_legacy) {
+        std::unordered_set<std::string> group_ids, item_ids;
         if (!version || !version->is_int() || version->as_int_or(0) != 2 || !groups || !groups->is_array()) {
             SetError(error, "invalid v2 version or groups"); return std::nullopt;
         }
         for (const auto& jg : groups->as_array()) {
             if (!jg.is_object() || !StringField(jg, "id", true) || !StringField(jg, "name", true) ||
-                !IntField(jg, "order", 0, std::numeric_limits<int>::max() - 1) ||
+                !IntField(jg, "order", 0, std::numeric_limits<int>::max()) ||
                 !BoolField(jg, "hidden")) {
                 SetError(error, "invalid v2 group"); return std::nullopt;
             }
@@ -131,13 +113,23 @@ std::optional<ImportPlan> LauncherBackend::BuildImportPlan(const std::filesystem
                 item.launch_count = GetU64(ji, "launchCount", 0);
                 g.items.push_back(std::move(item));
             }
-            plan.incoming.groups.push_back(std::move(g));
+            incoming.groups.push_back(std::move(g));
         }
     } else {
+        std::unordered_set<std::string> used_groups, used_items;
+        for (const auto& group : data_.groups) {
+            used_groups.insert(group.id);
+            for (const auto& item : group.items) used_items.insert(item.id);
+        }
+        auto NewId = [&](const char* prefix, std::unordered_set<std::string>& used) {
+            auto id = GenerateId(prefix);
+            while (!used.insert(id).second) id = GenerateId(prefix);
+            return id;
+        };
         int order = 0;
         for (const auto& member : root.as_object()) {
             const auto name = ToStdString(member.first);
-            if (name.empty() || !member.second.is_array()) {
+            if (Trim(name).empty() || !member.second.is_array()) {
                 SetError(error, "invalid legacy group"); return std::nullopt;
             }
             Group g; g.id = NewId("group", used_groups); g.name = name; g.order = order++;
@@ -154,11 +146,30 @@ std::optional<ImportPlan> LauncherBackend::BuildImportPlan(const std::filesystem
                 item.item_type = IsSeparatorItem(item.name, item.target_path, item.icon_location) ? "separator" : "app";
                 g.items.push_back(std::move(item));
             }
-            plan.incoming.groups.push_back(std::move(g));
+            incoming.groups.push_back(std::move(g));
         }
     }
-    if (std::none_of(plan.incoming.groups.begin(), plan.incoming.groups.end(), [](const Group& group) { return !group.hidden; })) {
+    if (std::none_of(incoming.groups.begin(), incoming.groups.end(), [](const Group& group) { return !group.hidden; })) {
         SetError(error, "no usable groups in import"); return std::nullopt;
+    }
+    return incoming;
+}
+
+std::optional<ImportPlan> LauncherBackend::BuildImportPlan(const std::filesystem::path& path, std::string* error) {
+    auto text = ReadFileChecked(path, error);
+    if (!text) return std::nullopt;
+    ImportPlan plan;
+    auto incoming = ParseDataset(std::move(*text), &plan.legacy, error);
+    if (!incoming) return std::nullopt;
+    plan.incoming = std::move(*incoming);
+    plan.original = SerializeCurrentData();
+    plan.merged = data_;
+    std::unordered_set<std::string> item_ids, used_items;
+    if (!plan.legacy) {
+        for (const auto& group : plan.incoming.groups)
+            for (const auto& item : group.items) item_ids.insert(item.id);
+        for (const auto& group : data_.groups)
+            for (const auto& item : group.items) used_items.insert(item.id);
     }
     auto pathKey = [&](const std::string& value) {
         auto key = ToLowerAscii(portable_path::Expand(value, app_dir_));

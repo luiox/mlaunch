@@ -107,5 +107,6 @@ constexpr unsigned long kStatusError = 0xFFFF7A7A;
 
 constexpr UINT kUiStateSaveDelayMs = 800;
 constexpr UINT kStatusToastHideMs = 2200;
+constexpr UINT kErrorToastHideMs = 5000;
 
 } // namespace launcher::constants

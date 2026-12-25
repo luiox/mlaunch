@@ -185,9 +185,21 @@ void DialogManager::OnSettingsDone(bool confirmed, const core::Settings& setting
 
     std::string error;
     const auto previous = owner_.backend_.CurrentSettings();
+    int staged_hotkey = 0;
+    const bool hotkey_changed = settings.hotkey != previous.hotkey;
+    if (hotkey_changed && !owner_.PrepareHotkey(settings.hotkey, &staged_hotkey, &error)) {
+        owner_.status_.Error(error);
+        return;
+    }
     if (!owner_.backend_.UpdateSettings(settings, &error)) {
+        if (staged_hotkey) ::UnregisterHotKey(owner_.m_hWnd, staged_hotkey);
         owner_.status_.Error("保存设置失败：" + error);
         return;
+    }
+    if (hotkey_changed && (staged_hotkey || settings.hotkey.empty())) {
+        if (owner_.hotkey_registered_) ::UnregisterHotKey(owner_.m_hWnd, owner_.hotkey_id_);
+        owner_.hotkey_registered_ = staged_hotkey != 0;
+        if (staged_hotkey) owner_.hotkey_id_ = staged_hotkey;
     }
 
     owner_.ApplySettings(previous);

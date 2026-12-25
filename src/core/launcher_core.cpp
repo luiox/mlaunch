@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <vector>
+#include <limits>
 
 #include "launcher_core_internal.h"
 
@@ -85,7 +86,7 @@ Group* LauncherBackend::EnsureRecycleBin() {
     Group bin;
     bin.id = kRecycleBinGroupId;
     bin.name = kRecycleBinGroupName;
-    bin.order = max_order + 1;
+    bin.order = max_order == std::numeric_limits<int>::max() ? max_order : max_order + 1;
     bin.hidden = true;
     data_.groups.push_back(std::move(bin));
     launcher::log::Info("recycle bin group created");
@@ -122,15 +123,20 @@ bool LauncherBackend::UndoLastDelete(std::string* error) {
         return false;
     }
 
-    auto restored = *it;
-    bin->items.erase(it);
-
+    const auto bin_index = static_cast<std::size_t>(std::distance(bin->items.begin(), it));
     const auto index = std::min(last_deleted_.index, target->items.size());
-    target->items.insert(target->items.begin() + static_cast<std::ptrdiff_t>(index), std::move(restored));
-
-    AppendJournal("undo_delete", "name=" + last_deleted_.item.name + " group=" + last_deleted_.from_group_name);
+    const auto detail = "name=" + last_deleted_.item.name + " group=" + last_deleted_.from_group_name;
+    target->items.insert(target->items.begin() + static_cast<std::ptrdiff_t>(index), std::move(*it));
+    bin->items.erase(bin->items.begin() + static_cast<std::ptrdiff_t>(bin_index));
+    if (!SaveData(error)) {
+        bin->items.insert(bin->items.begin() + static_cast<std::ptrdiff_t>(bin_index),
+                          std::move(target->items[index]));
+        target->items.erase(target->items.begin() + static_cast<std::ptrdiff_t>(index));
+        return false;
+    }
     has_last_deleted_ = false;
-    return SaveData(error);
+    AppendJournal("undo_delete", detail);
+    return true;
 }
 
 namespace {
@@ -228,9 +234,12 @@ bool LauncherBackend::SetItemEnabled(const std::string& group_id, const std::str
     if (it->enabled == enabled) {
         return true; // 幂等：状态未变不落盘。
     }
+    const auto detail = "id=" + it->id + " name=" + it->name + " enabled=" + (enabled ? "1" : "0");
+    const bool previous = it->enabled;
     it->enabled = enabled;
-    AppendJournal("set_item_enabled", "id=" + it->id + " name=" + it->name + " enabled=" + (enabled ? "1" : "0"));
-    return SaveData(error);
+    if (!SaveData(error)) { it->enabled = previous; return false; }
+    AppendJournal("set_item_enabled", detail);
+    return true;
 }
 
 bool LauncherBackend::SetItemPinned(const std::string& group_id, const std::string& item_id,
@@ -397,16 +406,21 @@ std::string LauncherBackend::AddGroup(const std::string& name, std::string* erro
         }
     }
 
+    if (max_order == std::numeric_limits<int>::max()) {
+        SetError(error, "group order overflow");
+        return {};
+    }
     Group g;
     g.id = GenerateId("group");
     g.name = group_name;
     g.order = max_order + 1;
     data_.groups.push_back(g);
 
-    AppendJournal("add_group", "id=" + g.id + " name=" + g.name);
     if (!SaveData(error)) {
+        data_.groups.pop_back();
         return {};
     }
+    AppendJournal("add_group", "id=" + g.id + " name=" + g.name);
     return g.id;
 }
 
@@ -439,9 +453,11 @@ bool LauncherBackend::RenameGroup(const std::string& group_id, const std::string
     }
 
     const auto old_name = group->name;
+    const auto detail = "id=" + group->id + " from=" + old_name + " to=" + next_name;
     group->name = next_name;
-    AppendJournal("rename_group", "id=" + group_id + " from=" + old_name + " to=" + next_name);
-    return SaveData(error);
+    if (!SaveData(error)) { group->name = old_name; return false; }
+    AppendJournal("rename_group", detail);
+    return true;
 }
 
 bool LauncherBackend::DeleteGroup(const std::string& group_id, const std::string& target_group_id, std::string* error) {
@@ -477,33 +493,40 @@ bool LauncherBackend::DeleteGroup(const std::string& group_id, const std::string
         return false;
     }
 
-    std::vector<LaunchItem> moved_items;
-    moved_items.reserve(delete_it->items.size());
-    for (const auto& item : delete_it->items) {
-        moved_items.push_back(item);
-    }
-    target_it->items.insert(target_it->items.end(), moved_items.begin(), moved_items.end());
-    const auto deleted_name = delete_it->name;
-    data_.groups.erase(delete_it);
+    // Capture identifiers before erasing a group: callers may pass references into data_.
+    const auto deleted_id = delete_it->id;
+    const auto destination_id = target_it->id;
+    const auto detail = "id=" + deleted_id + " name=" + delete_it->name + " merged_into=" + destination_id;
+    const auto deleted_index = static_cast<std::size_t>(std::distance(data_.groups.begin(), delete_it));
+    const auto target_index = static_cast<std::size_t>(std::distance(data_.groups.begin(), target_it));
+    const auto target_size = target_it->items.size();
+    std::vector<int> original_orders;
+    original_orders.reserve(data_.groups.size());
+    for (const auto& group : data_.groups) original_orders.push_back(group.order);
+
+    target_it->items.insert(target_it->items.end(), delete_it->items.begin(), delete_it->items.end());
+    Group deleted = std::move(*delete_it);
+    data_.groups.erase(data_.groups.begin() + static_cast<std::ptrdiff_t>(deleted_index));
 
     std::vector<Group*> ordered;
     ordered.reserve(data_.groups.size());
-    for (auto& group : data_.groups) {
-        ordered.push_back(&group);
-    }
+    for (auto& group : data_.groups) ordered.push_back(&group);
     std::sort(ordered.begin(), ordered.end(), [](const Group* lhs, const Group* rhs) {
         return lhs->order < rhs->order;
     });
-    for (int i = 0; i < static_cast<int>(ordered.size()); ++i) {
-        ordered[i]->order = i;
-    }
+    for (int i = 0; i < static_cast<int>(ordered.size()); ++i) ordered[i]->order = i;
 
-    if (settings_.current_group.has_value() && *settings_.current_group == group_id) {
-        settings_.current_group = target_group_id;
+    if (!SaveData(error)) {
+        const auto remaining_target = target_index - (target_index > deleted_index ? 1 : 0);
+        data_.groups[remaining_target].items.resize(target_size);
+        data_.groups.insert(data_.groups.begin() + static_cast<std::ptrdiff_t>(deleted_index), std::move(deleted));
+        for (std::size_t i = 0; i < original_orders.size(); ++i) data_.groups[i].order = original_orders[i];
+        return false;
     }
-
-    AppendJournal("delete_group", "id=" + group_id + " name=" + deleted_name + " merged_into=" + target_group_id);
-    return SaveData(error);
+    if (settings_.current_group && *settings_.current_group == deleted_id)
+        settings_.current_group = destination_id;
+    AppendJournal("delete_group", detail);
+    return true;
 }
 
 bool LauncherBackend::UpsertItem(const std::string& group_id, const ItemInput& input, std::string* error) {
@@ -528,6 +551,19 @@ bool LauncherBackend::UpsertItem(const std::string& group_id, const ItemInput& i
     LaunchItem item = adding ? LaunchItem{} : *found;
     if (adding) item.id = input.id ? *input.id : GenerateId("item");
     item.item_type = input.item_type.value_or(IsSeparatorItem(input.name, input.target_path, input.icon_location) ? "separator" : "app");
+    if (item.id.empty() || (item.item_type != "app" && item.item_type != "separator")) {
+        SetError(error, "invalid item id or type");
+        return false;
+    }
+    if (adding) {
+        for (const auto& existing : data_.groups) {
+            if (std::any_of(existing.items.begin(), existing.items.end(),
+                            [&](const auto& row) { return row.id == item.id; })) {
+                SetError(error, "duplicate item id");
+                return false;
+            }
+        }
+    }
     item.name = Trim(input.name);
     item.alias = Trim(input.alias);
     item.target_path = Trim(input.target_path);
@@ -561,67 +597,57 @@ bool LauncherBackend::UpsertItem(const std::string& group_id, const ItemInput& i
 }
 
 bool LauncherBackend::DeleteItem(const std::string& group_id, const std::string& item_id, std::string* error) {
-    if (!EnsureLoaded(error)) {
-        return false;
-    }
+    if (!EnsureLoaded(error)) return false;
 
-    // Deleting inside the recycle bin is the real, permanent delete.
-    if (IsRecycleBinId(group_id)) {
-        auto* bin = FindGroup(group_id);
-        if (!bin) {
-            SetError(error, "group not found");
+    // Both arguments can alias elements of the vectors modified below.
+    const auto source_id = group_id;
+    const auto selected_id = item_id;
+    auto* group = FindGroup(source_id);
+    if (!group) { SetError(error, "group not found"); return false; }
+    const bool permanent = IsRecycleBinId(source_id);
+    if (!permanent && group->hidden) {
+        SetError(error, "cannot modify hidden groups directly"); return false;
+    }
+    auto it = std::find_if(group->items.begin(), group->items.end(),
+        [&](const LaunchItem& item) { return item.id == selected_id; });
+    if (it == group->items.end()) { SetError(error, "item not found"); return false; }
+    const auto index = static_cast<std::size_t>(std::distance(group->items.begin(), it));
+
+    if (permanent) {
+        const auto detail = "id=" + selected_id + " name=" + it->name;
+        auto removed = std::move(*it);
+        group->items.erase(it);
+        if (!SaveData(error)) {
+            group->items.insert(group->items.begin() + static_cast<std::ptrdiff_t>(index), std::move(removed));
             return false;
         }
-        auto item_it = std::find_if(bin->items.begin(), bin->items.end(),
-            [&](const LaunchItem& item) { return item.id == item_id; });
-        if (item_it == bin->items.end()) {
-            SetError(error, "item not found");
-            return false;
-        }
-        const auto purged_name = item_it->name;
-        bin->items.erase(item_it);
-        if (has_last_deleted_ && last_deleted_.item.id == item_id) {
-            has_last_deleted_ = false;
-        }
-        AppendJournal("purge_item", "id=" + item_id + " name=" + purged_name);
-        return SaveData(error);
-    }
-
-    // Soft delete: move into the built-in recycle bin group.
-    // EnsureRecycleBin may grow data_.groups, so (re)acquire the source group after it.
-    auto* bin = EnsureRecycleBin();
-    auto* group = FindGroup(group_id);
-    if (!group) {
-        SetError(error, "group not found");
-        return false;
-    }
-    if (group->hidden) {
-        SetError(error, "cannot modify hidden groups directly");
-        return false;
-    }
-
-    auto item_it = std::find_if(group->items.begin(), group->items.end(),
-        [&](const LaunchItem& item) { return item.id == item_id; });
-    if (item_it == group->items.end()) {
-        SetError(error, "item not found");
-        return false;
+        if (has_last_deleted_ && last_deleted_.item.id == selected_id) has_last_deleted_ = false;
+        AppendJournal("purge_item", detail);
+        return true;
     }
 
     DeletedItemSnapshot snapshot;
-    snapshot.item = *item_it;
+    snapshot.item = *it;
     snapshot.from_group_id = group->id;
     snapshot.from_group_name = group->name;
-    snapshot.index = static_cast<std::size_t>(std::distance(group->items.begin(), item_it));
-
-    group->items.erase(item_it);
-    bin->items.push_back(snapshot.item);
-
+    snapshot.index = index;
+    const auto detail = "id=" + selected_id + " name=" + snapshot.item.name +
+        " from=" + snapshot.from_group_name + " to=recycle_bin";
+    const bool created_bin = FindGroup(kRecycleBinGroupId) == nullptr;
+    auto* bin = EnsureRecycleBin();
+    group = FindGroup(source_id); // EnsureRecycleBin can reallocate data_.groups.
+    bin->items.push_back(std::move(group->items[index]));
+    group->items.erase(group->items.begin() + static_cast<std::ptrdiff_t>(index));
+    if (!SaveData(error)) {
+        group->items.insert(group->items.begin() + static_cast<std::ptrdiff_t>(index), std::move(bin->items.back()));
+        bin->items.pop_back();
+        if (created_bin) data_.groups.pop_back();
+        return false;
+    }
     last_deleted_ = std::move(snapshot);
     has_last_deleted_ = true;
-
-    AppendJournal("delete_item", "id=" + last_deleted_.item.id + " name=" + last_deleted_.item.name +
-        " from=" + last_deleted_.from_group_name + " to=recycle_bin");
-    return SaveData(error);
+    AppendJournal("delete_item", detail);
+    return true;
 }
 
 bool LauncherBackend::MoveItem(const std::string& group_id, const std::string& item_id, const std::string& target_group_id, std::string* error) {
@@ -658,12 +684,17 @@ bool LauncherBackend::MoveItem(const std::string& group_id, const std::string& i
         return false;
     }
 
-    auto moved = *it;
-    from->items.erase(it);
-    to->items.push_back(std::move(moved));
-
-    AppendJournal("move_item", "id=" + item_id + " from=" + from->name + " to=" + to->name);
-    return SaveData(error);
+    const auto index = static_cast<std::size_t>(std::distance(from->items.begin(), it));
+    const auto detail = "id=" + it->id + " from=" + from->name + " to=" + to->name;
+    to->items.push_back(std::move(*it));
+    from->items.erase(from->items.begin() + static_cast<std::ptrdiff_t>(index));
+    if (!SaveData(error)) {
+        from->items.insert(from->items.begin() + static_cast<std::ptrdiff_t>(index), std::move(to->items.back()));
+        to->items.pop_back();
+        return false;
+    }
+    AppendJournal("move_item", detail);
+    return true;
 }
 
 bool LauncherBackend::ReorderGroup(const std::string& group_id, int target_index, std::string* error) {

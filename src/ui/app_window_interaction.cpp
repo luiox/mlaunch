@@ -313,6 +313,7 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
     }
 
     if (uMsg == WM_DWMCOMPOSITIONCHANGED) appui::EnableWindowShadow(m_hWnd);
+    if (uMsg == WM_SHOWWINDOW && wParam) status_.ResumeError();
     if (uMsg == WM_SHOWWINDOW && wParam && first_show_pending_) {
         first_show_pending_ = false;
         ::PostMessageW(m_hWnd, launcher::constants::kRevealGroupMsg, 0, 0);
@@ -352,7 +353,7 @@ LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, 
         }
     }
 
-    if (uMsg == WM_HOTKEY && wParam == launcher::constants::kAppHotkeyId) {
+    if (uMsg == WM_HOTKEY && hotkey_registered_ && wParam == static_cast<WPARAM>(hotkey_id_)) {
         ToggleMainWindowVisibility();
         bHandled = TRUE;
         return 0;
@@ -762,7 +763,7 @@ LRESULT AppWindow::OnClose(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandl
         ReleaseCapture();
     }
     if (hotkey_registered_) {
-        ::UnregisterHotKey(m_hWnd, launcher::constants::kAppHotkeyId);
+        ::UnregisterHotKey(m_hWnd, hotkey_id_);
         hotkey_registered_ = false;
     }
     if (ui_state_timer_active_) {

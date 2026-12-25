@@ -67,6 +67,12 @@ int APIENTRY wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int) {
         return 1;
     }
 
+    // Never sync autorun or register shortcuts from defaults after a failed load.
+    if (!frame->LoadBackendData()) {
+        delete frame;
+        CoUninitialize();
+        return 2;
+    }
     HWND hwnd = frame->Create(nullptr, _T("Poner"), UI_WNDSTYLE_FRAME | WS_SIZEBOX, WS_EX_WINDOWEDGE);
     if (hwnd == nullptr) {
         delete frame;
