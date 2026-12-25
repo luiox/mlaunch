@@ -1,0 +1,36 @@
+name: 缺陷报告
+description: 提供能复现的行为、版本与环境
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: 请先搜索已有反馈。不要上传原始个人配置、日志、命令参数或含用户名的截图。
+  - type: input
+    id: version
+    attributes:
+      label: mlaunch 版本或提交号
+      placeholder: v0.1.0 / x64 Release
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Windows 版本、屏幕分辨率与缩放
+      placeholder: Windows 11，2880 × 1800，200%，单屏
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最小复现步骤
+      description: 从启动开始列出步骤，说明是否每次都能复现。导入问题请提供虚构的最小样本。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 预期和实际结果
+      description: 如有黑屏或裁切，请说明肉眼是否可见、使用哪种截图方式。
+    validations:
+      required: true

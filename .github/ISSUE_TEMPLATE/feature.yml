@@ -1,0 +1,22 @@
+name: 功能建议
+description: 说明使用场景和希望改善的体验
+title: "[Feature] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 你想完成什么？目前遇到了什么困难？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望行为和验收方式
+      description: 可以给出一组具体操作及结果，说明是否需要保留旧行为。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 其他方案或脱敏示意图（可选）
