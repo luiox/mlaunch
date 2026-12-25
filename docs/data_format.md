@@ -1,4 +1,6 @@
-# 数据格式说明
+# 数据、设置与备份
+
+同一 Windows 用户的多个安装目录共用 `%LOCALAPPDATA%\nassistant`。更改文件前先退出并备份整个目录。示例只展示部分字段；迁移步骤见[使用指南](usage.md)。
 
 ## 1. launcher.v2.json
 
@@ -34,7 +36,8 @@
 - `version`：数据版本，当前支持 `2`。
 - `groups[].order`：分组显示顺序。
 - `items[].itemType`：`app` 或 `separator`。
-- `items[].launchCount`：启动次数统计。
+- `alias` 用于搜索，`pinned` 表示固定常用，`lastUsedMs` 与 `launchCount` 分别记录最近使用时间和累计启动次数。
+- `targetPath`、`iconLocation`、`workingDir` 对应目标、图标、工作目录；`arguments` 单独保存，不参与批量路径改写。
 
 ### 兼容与恢复策略
 
@@ -60,24 +63,16 @@
 }
 ```
 
-字段说明：
+- `hotkey`：全局热键，默认 `Alt+1`，空字符串不注册。修改热键失败时保留原热键。
+- `executeHide`：启动成功后是否最小化主窗口；`doubleClickLaunch`：是否需要双击启动。
+- `currentGroup`：正常退出时记住的普通分组 ID；兼容旧设置中的分组名称。
+- `showNotifications` 和 `confirmReorder`：普通提示与重排确认，默认开启。`commandMode` 和 `autoRelativePaths` 默认关闭。
+- `groupPanelWidth`、`mainWindowWidth`、`mainWindowHeight`：初始分栏宽度和窗口尺寸，已有布局时优先恢复布局。
 
-- `hotkey`：快捷键字符串（保留字段）。
-- `executeHide`：执行后是否隐藏主窗口。
-- `currentGroup`：当前分组 ID（可为空）。
-- `groupPanelWidth`：左侧分栏宽度。
-- `mainWindowWidth/mainWindowHeight`：主窗口尺寸。
+完整读写逻辑见 [launcher_core_persistence.cpp](../src/core/launcher_core_persistence.cpp)。
 
 ## 3. ui_state.ini
 
-位置：`%LOCALAPPDATA%/nassistant/ui_state.ini`
+`[layout]` 下的 `splitter_width` 保存分组栏宽度。`[window]` 保存窗口正常尺寸 `width/height`、最大化标志 `maximized`、显示器原点 `monitor_x/monitor_y` 和相对工作区偏移 `offset_x/offset_y`。尺寸和偏移以 96 DPI 逻辑单位记录，兼容旧的 `left/top/right/bottom`。
 
-- `layout.splitter_width`：分栏宽度。
-- `window.left/top/right/bottom`：窗口矩形。
-- `window.width/height`：窗口尺寸。
-- `window.maximized`：是否最大化。
-
-写入策略：
-
-- 通过防抖定时器延迟写入。
-- 先写临时文件后原子替换，避免中断造成半写入文件。
+布局变更后延迟保存，退出时再次保存。这里用 Windows INI 接口逐项写入，不是数据 JSON 的原子替换流程。详见 [app_window_lifecycle.cpp](../src/ui/app_window_lifecycle.cpp) 和 [app_window_internal.h](../src/ui/app_window_internal.h)。
