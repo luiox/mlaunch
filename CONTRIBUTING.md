@@ -33,7 +33,11 @@ python tools/check_xp_pe.py --system-dir D:\XP-SP3\System32 build/windows/x86/re
 
 脚本优先使用同级 DuiLib 源码，可用 `-DuiLibSource` 覆盖；没有同级目录时使用上述锁定包。它从 NuGet 下载并校验 YY-Thunks 1.2.3（也可传入 `-ThunksPackage` 指定本地包），将 XP 兼容对象链接到 x86 Release `/MT`，Windows 子系统版本设为 5.01。输出 `build/windows/x86/release/mlaunch.exe`。测试目标在此配置下关闭，恢复现代构建时重新执行上面的 x64 配置命令。
 
-检查脚本需 Python 3.8+。退出码 0 表示未发现静态阻断项，1 表示有阻断项，2 表示证据不完整（例如缺少 XP DLL）。可重复使用 `--dep-dir` 补充其他依赖目录。静态结果不证明系统兼容；发布前需在真实目标系统或虚拟机上验证启动、中文输入、快捷键、Shell 图标与启动条目。旧 CPU 应具备 SSE2。
+CI 单独构建实验性 XP x86 版，运行 `python tools/check_xp_pe.py --build-only build/windows/x86/release/mlaunch.exe`，仅检查 x86 GUI、子系统 5.01、允许的直接依赖和部分已知不兼容 API。通过不代表 XP 可启动。CI 附件仅供测试，不替代 x64 正式包。
+
+完整静态检查不传 `--build-only`。检查脚本需 Python 3.8+。退出码 0 表示未发现静态阻断项，1 表示有阻断项，2 表示证据不完整（例如缺少 XP DLL）。可重复使用 `--dep-dir` 补充其他依赖目录。静态结果不证明系统兼容；发布前需在真实目标系统或虚拟机上验证启动、中文输入、快捷键、Shell 图标与启动条目。旧 CPU 应具备 SSE2。
+
+XP SP3 x86 回归：在独立测试账户下把程序复制到可写目录，不要带入真实配置。确认首次启动和重开、中文搜索和编辑、拖入 `.exe` / `.lnk`、启动记事本、收至托盘后点击恢复、托盘菜单退出、全局快捷键和文件夹选择。记录系统版本、缩放、构建提交与完整报错；不能启动时先区分缺 DLL、缺入口点和启动后崩溃。
 
 ## 提交与验收
 

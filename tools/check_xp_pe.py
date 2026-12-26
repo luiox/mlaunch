@@ -5,6 +5,21 @@ import struct
 import sys
 from pathlib import Path
 
+# Direct dependencies allowed in the standalone XP build. New DLLs must be
+# reviewed, not silently accepted because they exist on the CI runner.
+XP_BUILD_DLLS = {name + '.dll' for name in """
+    advapi32 comctl32 comdlg32 gdi32 gdiplus imm32 kernel32 msimg32 ole32
+    oleaut32 shell32 shlwapi user32 uxtheme version winmm ws2_32
+""".split()}
+POST_XP = {
+    'user32.dll': {'GetDpiForWindow', 'GetDpiForSystem', 'SetProcessDPIAware',
+                   'SetProcessDpiAwarenessContext', 'ChangeWindowMessageFilterEx'},
+    'kernel32.dll': {'InitializeCriticalSectionEx', 'GetTickCount64', 'GetFileInformationByHandleEx',
+                     'GetFinalPathNameByHandleW', 'GetSystemTimePreciseAsFileTime', 'InitOnceExecuteOnce',
+                     'AcquireSRWLockExclusive', 'InitializeConditionVariable', 'GetLocaleInfoEx'},
+    'shell32.dll': {'SHGetKnownFolderPath', 'SHCreateItemFromParsingName'},
+}
+
 class PEError(Exception):
     pass
 
@@ -16,6 +31,7 @@ class PE:
         pe = self.u32(0x3c)
         if self.data[pe:pe+4] != b'PE\0\0': raise PEError('missing PE signature')
         self.machine = self.u16(pe+4)
+        self.is_dll = bool(self.u16(pe+22) & 0x2000)
         nsec, optsize = self.u16(pe+6), self.u16(pe+20)
         opt = pe+24
         magic = self.u16(opt)
@@ -121,11 +137,14 @@ class PE:
         return out
 
 def main():
-    ap = argparse.ArgumentParser(description='Statically audit PE files for 32-bit Windows XP SP3. No build or execution. Exit: 0=no known static blockers with complete reference, 1=blocker, 2=incomplete/error.')
+    ap = argparse.ArgumentParser(description='Statically audit PE files for 32-bit Windows XP SP3. No build or execution. Exit: 0=selected check passed, 1=blocker, 2=incomplete/error.')
     ap.add_argument('files', nargs='+', type=Path, help='EXE/DLL files to inspect')
     ap.add_argument('--system-dir', type=Path, help='directory containing DLLs from the exact 32-bit XP installation/SP being targeted (never the host System32)')
     ap.add_argument('--dep-dir', action='append', type=Path, default=[], help='additional application DLL directory; may be repeated')
+    ap.add_argument('--build-only', action='store_true', help='check standalone GUI build policy only; does not verify XP exports')
     args = ap.parse_args()
+    if args.build_only and (args.system_dir or args.dep_dir):
+        ap.error('--build-only cannot be used with DLL references')
     errors, unknown = [], []
     cache = {}
     indexes = {}
@@ -156,7 +175,7 @@ def main():
                     raise PEError('reference is not XP x86: '+str(system[required]))
             if 'GetDpiForWindow' in load(system['user32.dll']).exports():
                 raise PEError('reference user32.dll is newer than XP')
-        if not args.system_dir: unknown.append('No XP system DLL reference provided; system imports cannot be verified.')
+        if not args.build_only and not args.system_dir: unknown.append('No XP system DLL reference provided; system imports cannot be verified.')
         seen = set()
         def resolve(dll, origin):
             k = dll.lower()
@@ -198,16 +217,22 @@ def main():
             if pe.osver > (5, 1): errors.append('%s: OS version exceeds 5.1' % path)
             if pe.subver > (5, 1): errors.append('%s: subsystem version exceeds 5.1' % path)
             if pe.subsystem not in (2, 3): errors.append('%s: unsupported subsystem %s' % (path, pe.subsystem))
-            for dll, symbols, delay in pe.imports():
+            imports = pe.imports()
+            if args.build_only:
+                if pe.is_dll or pe.subsystem != 2 or pe.subver != (5, 1) or not imports:
+                    errors.append('%s: expected a GUI executable with subsystem 5.01 and imports' % path)
+            for dll, symbols, delay in imports:
                 print('  %s%s: %d imports' % ('delay ' if delay else '', dll, len(symbols)))
-                known = {('user32.dll', 'GetDpiForWindow'), ('kernel32.dll', 'InitializeCriticalSectionEx')}
+                if args.build_only and dll.lower() not in XP_BUILD_DLLS:
+                    errors.append('%s: unexpected standalone dependency %s' % (path, dll))
                 for sym in symbols:
-                    if (dll.lower(), sym) in known:
+                    if sym in POST_XP.get(dll.lower(), ()):
                         msg = '%s imports post-XP API %s!%s' % (path, dll, sym)
                         (unknown if delay else errors).append(msg)
                 if delay: unknown.append('%s delay-loads %s: actual runtime availability depends on code path and error handling' % (path, dll))
                 if not symbols: unknown.append('%s has an empty import descriptor for %s' % (path, dll))
-                for sym in symbols: find_export(dll, sym, path)
+                if not args.build_only:
+                    for sym in symbols: find_export(dll, sym, path)
         for path in args.files: visit(path)
     except (OSError, PEError, UnicodeError, struct.error, ValueError) as exc:
         unknown.append('Audit could not finish: %s' % exc)
@@ -216,6 +241,8 @@ def main():
     print('\nStatic analysis only: dynamic LoadLibrary/GetProcAddress, manifests, SxS, CPU instructions, CRT behavior, loader search order and runtime behavior are not proven.')
     if errors: print('RESULT: FAIL'); return 1
     if unknown: print('RESULT: INCOMPLETE'); return 2
+    if args.build_only:
+        print('RESULT: BUILD POLICY ONLY (XP DLL exports and runtime NOT tested)'); return 0
     print('RESULT: NO STATIC BLOCKERS FOUND (not a compatibility guarantee)'); return 0
 
 if __name__ == '__main__': sys.exit(main())

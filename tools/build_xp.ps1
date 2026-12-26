@@ -31,7 +31,10 @@ try {
     if (!$DuiLibSource -and (Test-Path '../DuiLib_DuiEditor/DuiLib/UIlib.h')) {
         $DuiLibSource = '../DuiLib_DuiEditor'
     }
-    if ($DuiLibSource) { $DuiLibSource = (Resolve-Path -LiteralPath $DuiLibSource).Path }
+    if ($DuiLibSource) {
+        $DuiLibSource = (Resolve-Path -LiteralPath $DuiLibSource).Path
+        Write-Host "Using local DuiLib: $DuiLibSource"
+    }
     else { Write-Verbose 'Using the DuiLib revision pinned in xmake.lua.' }
     xmake f -y -p windows -a x86 -m release --runtimes=MT --winxp=y "--duilib_src=$DuiLibSource"
     if ($LASTEXITCODE) { throw 'XP configuration failed' }
