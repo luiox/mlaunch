@@ -366,7 +366,11 @@ void AppWindow::UpdateWindowIcons(UINT dpi) {
     // The fork's SetIcon loads both handles at the large system size. Load the
     // appropriate ICO frames independently, including fractional scaling.
     auto replace = [&](HICON& owned, WPARAM slot, int logical) {
-        const int size = ::MulDiv(logical, dpi, 96);
+        int size = ::MulDiv(logical, dpi, 96);
+#ifdef MLAUNCH_XP
+        // The largest uncompressed frame is 56 px; XP cannot load PNG icons.
+        size = (std::min)(size, 56);
+#endif
         auto icon = static_cast<HICON>(::LoadImageW(::GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_MLAUNCH),
                                                    IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
         if (!icon) return false;

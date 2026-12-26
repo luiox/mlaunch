@@ -21,8 +21,14 @@ const Palette& Colors(int theme) {
 }
 
 void SetInterfaceFont(CPaintManagerUI& manager, int size) {
-    manager.SetDefaultFont(_T("微软雅黑"), size, false, false, false, false);
-    manager.AddFont(1, _T("微软雅黑"), (std::max)(11, size - 2), false, false, false);
+#ifdef MLAUNCH_XP
+    // XP does not ship YaHei. Follow the system's localized dialog font mapping.
+    constexpr auto face = _T("MS Shell Dlg");
+#else
+    constexpr auto face = _T("微软雅黑");
+#endif
+    manager.SetDefaultFont(face, size, false, false, false, false);
+    manager.AddFont(1, face, (std::max)(11, size - 2), false, false, false);
 }
 
 void ButtonUI::SetStateColors(DWORD normal, DWORD hot, DWORD pushed) {

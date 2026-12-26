@@ -3,7 +3,8 @@
 param(
     [string]$DuiLibSource,
     [string]$ThunksPackage,
-    [string]$XpSystemDir
+    [string]$XpSystemDir,
+    [switch]$WithTests
 )
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
@@ -31,16 +32,26 @@ try {
     if (!$DuiLibSource -and (Test-Path '../DuiLib_DuiEditor/DuiLib/UIlib.h')) {
         $DuiLibSource = '../DuiLib_DuiEditor'
     }
-    if ($DuiLibSource) { $DuiLibSource = (Resolve-Path -LiteralPath $DuiLibSource).Path }
+    if ($DuiLibSource) {
+        $DuiLibSource = (Resolve-Path -LiteralPath $DuiLibSource).Path
+        Write-Host "Using local DuiLib: $DuiLibSource"
+    }
     else { Write-Verbose 'Using the DuiLib revision pinned in xmake.lua.' }
-    xmake f -y -p windows -a x86 -m release --runtimes=MT --winxp=y "--duilib_src=$DuiLibSource"
+    $tests = if ($WithTests) { 'y' } else { 'n' }
+    xmake f -y -p windows -a x86 -m release --runtimes=MT --winxp=y "--xp_tests=$tests" "--duilib_src=$DuiLibSource"
     if ($LASTEXITCODE) { throw 'XP configuration failed' }
     xmake build -y mlaunch
     if ($LASTEXITCODE) { throw 'XP build failed' }
     $exe = (Resolve-Path 'build/windows/x86/release/mlaunch.exe').Path
+    $files = @($exe)
+    if ($WithTests) {
+        xmake build -y core_tests
+        if ($LASTEXITCODE) { throw 'XP core test build failed' }
+        $files += (Resolve-Path 'build/windows/x86/release/core_tests.exe').Path
+    }
     if ($XpSystemDir) {
-        python tools/check_xp_pe.py --system-dir $XpSystemDir $exe
+        python tools/check_xp_pe.py --system-dir $XpSystemDir @files
         if ($LASTEXITCODE) { throw 'XP import check failed or incomplete' }
     }
-    Write-Output $exe
+    Write-Output $files
 } finally { Pop-Location }

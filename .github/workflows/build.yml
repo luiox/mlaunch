@@ -39,3 +39,29 @@ jobs:
           name: mlaunch-windows-x64-${{ matrix.mode }}
           path: ${{ matrix.mode == 'release' && 'dist/' || 'build/windows/x64/debug/mlaunch.exe' }}
           if-no-files-found: error
+
+  xp-x86:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the pinned JSON library
+        run: git submodule update --init -- third_party/libca
+      - uses: xmake-io/github-action-setup-xmake@3a1a5dddfc7fa625d9a698738334bf55655a861a
+        with:
+          xmake-version: latest
+      - name: Build experimental x86 Release (static CRT)
+        run: ./tools/build_xp.ps1 -WithTests
+      - name: Run x86 core tests on the Windows runner (not XP)
+        run: xmake run core_tests
+      - name: Check PE build policy (not an XP runtime test)
+        run: python tools/check_xp_pe.py --build-only build/windows/x86/release/mlaunch.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mlaunch-experimental-xp-x86
+          path: |
+            build/windows/x86/release/mlaunch.exe
+            LICENSE
+            THIRD-PARTY-NOTICES.txt
+          if-no-files-found: error

@@ -11,6 +11,12 @@ option("winxp")
     set_description("Build the x86 static XP compatibility release (tools/build_xp.ps1)")
 option_end()
 
+option("xp_tests")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Also build the standalone x86 XP core test runner")
+option_end()
+
 option("duilib_src")
     set_default("")
     set_showmenu(true)
@@ -23,7 +29,8 @@ else
     -- Keep standalone and CI builds on the same Win32 DPI/EDIT fixes as the local build.
     add_requires("duilib 4014be091d527d031306b9d18597014dd6f62e89")
 end
-if not has_config("winxp") then
+local enable_tests = not has_config("winxp") or has_config("xp_tests")
+if enable_tests then
     add_requires("gtest")
 end
 
@@ -56,6 +63,14 @@ target("mlaunch-core")
     add_deps("libca_json")
     -- MD5 走 CryptoAPI
     add_syslinks("advapi32")
+
+local function load_xp_thunks(target)
+    assert(is_arch("x86") and is_mode("release") and get_config("runtimes") == "MT",
+           "XP requires x86 release /MT. Run tools/build_xp.ps1")
+    local obj = path.join(os.projectdir(), "build", "xp", "YY_Thunks_for_WinXP.obj")
+    assert(os.isfile(obj), "Run tools/build_xp.ps1 to prepare YY-Thunks")
+    target:add("files", obj)
+end
 
 -- DuiLib UI 层：窗口、控制器、渲染、shell 服务实现。
 target("mlaunch")
@@ -92,13 +107,8 @@ target("mlaunch")
     -- Keep the Common Controls and execution-level manifest when only the EXE is copied.
     add_ldflags("/MANIFEST:EMBED", {force = true})
     if has_config("winxp") then
-        on_load(function (target)
-            assert(is_arch("x86") and is_mode("release") and get_config("runtimes") == "MT",
-                   "XP requires x86 release /MT. Run tools/build_xp.ps1")
-            local obj = path.join(os.projectdir(), "build", "xp", "YY_Thunks_for_WinXP.obj")
-            assert(os.isfile(obj), "Run tools/build_xp.ps1 to prepare YY-Thunks")
-            target:add("files", obj)
-        end)
+        on_load(load_xp_thunks)
+        add_defines("MLAUNCH_XP")
         add_ldflags("/SUBSYSTEM:WINDOWS,5.01", {force = true})
     end
 
@@ -106,7 +116,11 @@ target("mlaunch")
 
 -- 纯核心测试：不链接 DuiLib / shell32 / ole32，注入 fake 执行器。
 target("core_tests")
-    if has_config("winxp") then set_enabled(false) end
+    set_enabled(enable_tests)
+    if has_config("winxp") then
+        on_load(load_xp_thunks)
+        add_ldflags("/SUBSYSTEM:CONSOLE,5.01", {force = true})
+    end
     set_kind("binary")
     set_languages("cxx17")
     add_cxxflags("/utf-8")
