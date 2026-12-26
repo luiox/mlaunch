@@ -23,4 +23,4 @@
 
 ## 仓库边界
 
-构建目标、源文件和 DuiLib 锁定版本见 [xmake.lua](../xmake.lua)。`mlaunch-core` 不依赖 DuiLib；`mlaunch` 包含 Windows UI、Shell 和 [版本与对话框资源](../src/ui/preview.rc)；`core_tests` 用于非 XP 构建。框架修改在独立的 [DuiLib 仓库](https://github.com/luiox/DuiLib_DuiEditor) 提交。
+构建目标、源文件和 DuiLib 锁定版本见 [xmake.lua](../xmake.lua)。`mlaunch-core` 不依赖 DuiLib；`mlaunch` 包含 Windows UI、Shell 和 [版本与对话框资源](../src/ui/preview.rc)；`core_tests` 默认用于现代构建，XP x86 可用 `tools/build_xp.ps1 -WithTests` 单独构建测试程序。框架修改在独立的 [DuiLib 仓库](https://github.com/luiox/DuiLib_DuiEditor) 提交。

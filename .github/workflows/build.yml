@@ -52,7 +52,9 @@ jobs:
         with:
           xmake-version: latest
       - name: Build experimental x86 Release (static CRT)
-        run: ./tools/build_xp.ps1
+        run: ./tools/build_xp.ps1 -WithTests
+      - name: Run x86 core tests on the Windows runner (not XP)
+        run: xmake run core_tests
       - name: Check PE build policy (not an XP runtime test)
         run: python tools/check_xp_pe.py --build-only build/windows/x86/release/mlaunch.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

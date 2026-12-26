@@ -31,9 +31,11 @@ DuiLib 不是本仓子模块。联调可将配置命令中的 `--duilib_src=` �
 python tools/check_xp_pe.py --system-dir D:\XP-SP3\System32 build/windows/x86/release/mlaunch.exe
 ```
 
-脚本优先使用同级 DuiLib 源码，可用 `-DuiLibSource` 覆盖；没有同级目录时使用上述锁定包。它从 NuGet 下载并校验 YY-Thunks 1.2.3（也可传入 `-ThunksPackage` 指定本地包），将 XP 兼容对象链接到 x86 Release `/MT`，Windows 子系统版本设为 5.01。输出 `build/windows/x86/release/mlaunch.exe`。测试目标在此配置下关闭，恢复现代构建时重新执行上面的 x64 配置命令。
+脚本优先使用同级 DuiLib 源码，可用 `-DuiLibSource` 覆盖；没有同级目录时使用上述锁定包。它从 NuGet 下载并校验 YY-Thunks 1.2.3（也可传入 `-ThunksPackage` 指定本地包），将 XP 兼容对象链接到 x86 Release `/MT`，Windows 子系统版本设为 5.01。输出 `build/windows/x86/release/mlaunch.exe`。默认不下载 GoogleTest。恢复现代构建时重新执行上面的 x64 配置命令。
 
-CI 单独构建实验性 XP x86 版，运行 `python tools/check_xp_pe.py --build-only build/windows/x86/release/mlaunch.exe`，仅检查 x86 GUI、子系统 5.01、允许的直接依赖和部分已知不兼容 API。通过不代表 XP 可启动。CI 附件仅供测试，不替代 x64 正式包。
+要在目标机上回归核心逻辑，改用 `./tools/build_xp.ps1 -WithTests`，将同目录的 `core_tests.exe` 单独复制到 XP 测试目录，运行 `core_tests.exe --gtest_output=xml:xp-results.xml`。该程序使用临时目录和模拟启动器，不操作真实启动项。可同时传 `-XpSystemDir` 检查两个程序的导入表；GDI+ 和公共控件应使用目标机 WinSxS 中匹配的 32 位 DLL 副本。不要往系统目录复制 DLL。
+
+CI 单独构建实验性 XP x86 版，在现代 Windows 上运行 x86 核心测试，并执行 `python tools/check_xp_pe.py --build-only build/windows/x86/release/mlaunch.exe`，仅检查 x86 GUI、子系统 5.01、允许的直接依赖和部分已知不兼容 API。通过不代表 XP 可启动。CI 附件仅供测试，不替代 x64 正式包。
 
 完整静态检查不传 `--build-only`。检查脚本需 Python 3.8+。退出码 0 表示未发现静态阻断项，1 表示有阻断项，2 表示证据不完整（例如缺少 XP DLL）。可重复使用 `--dep-dir` 补充其他依赖目录。静态结果不证明系统兼容；发布前需在真实目标系统或虚拟机上验证启动、中文输入、快捷键、Shell 图标与启动条目。旧 CPU 应具备 SSE2。
 
