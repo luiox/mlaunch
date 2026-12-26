@@ -13,7 +13,12 @@ constexpr UINT kPause = 4;
 
 NOTIFYICONDATAW IconData(HWND owner) {
     NOTIFYICONDATAW data{};
+#ifdef MLAUNCH_XP
+    // XP Shell 6.0 predates hBalloonIcon. Use the same size for add, update and delete.
+    data.cbSize = NOTIFYICONDATAW_V3_SIZE;
+#else
     data.cbSize = sizeof(data);
+#endif
     data.hWnd = owner;
     data.uID = kTrayId;
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;

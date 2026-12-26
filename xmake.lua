@@ -99,6 +99,7 @@ target("mlaunch")
             assert(os.isfile(obj), "Run tools/build_xp.ps1 to prepare YY-Thunks")
             target:add("files", obj)
         end)
+        add_defines("MLAUNCH_XP")
         add_ldflags("/SUBSYSTEM:WINDOWS,5.01", {force = true})
     end
 
