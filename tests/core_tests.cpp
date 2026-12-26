@@ -1034,6 +1034,29 @@ TEST(BackendTest, SettingsLockedAndAutoHidePersist) {
     EXPECT_TRUE(b2.CurrentSettings().autorun);
 }
 
+TEST(BackendTest, ConcurrentWindowsCannotOverwriteNewerSettingsOrItems) {
+    const auto base = MakeTempDir("instance_stale");
+    core::LauncherBackend first(base, base, nullptr, nullptr), other(base, base, nullptr, nullptr);
+    ASSERT_TRUE(first.Load());
+    auto settings = first.CurrentSettings();
+    settings.single_instance = false;
+    ASSERT_TRUE(first.UpdateSettings(settings));
+    ASSERT_TRUE(other.Load());
+    settings.single_instance = true;
+    ASSERT_TRUE(first.UpdateSettings(settings));
+    auto stale = other.CurrentSettings();
+    stale.window_title = "stale";
+    EXPECT_FALSE(other.UpdateSettings(stale));
+    EXPECT_NE(other.CurrentSettings().window_title, "stale");
+    EXPECT_TRUE(core::LauncherBackend::SingleInstanceEnabled(base));
+    const auto id = other.AddGroup("keep");
+    ASSERT_FALSE(id.empty());
+    EXPECT_TRUE(first.AddGroup("stale").empty());
+    ASSERT_TRUE(first.Load());
+    ASSERT_NE(FindGroupById(first, id), nullptr);
+    EXPECT_TRUE(first.RenameGroup(id, "current"));
+}
+
 TEST(BackendTest, SingleInstanceProbeDefaultsToSafeAndNeverMigrates) {
     const auto base = MakeTempDir("instance_probe");
     const auto path = base / "nassistant.settings.json";

@@ -239,6 +239,8 @@ std::optional<ImportPlan> LauncherBackend::BuildImportPlan(const std::filesystem
 bool LauncherBackend::ApplyImport(const ImportPlan& plan, bool replace, std::string* error) {
     if (!EnsureLoaded(error)) return false;
     if (SerializeCurrentData() != plan.original) { SetError(error, "data changed since import preview"); return false; }
+    ProfileLock lock;
+    if (!lock.Acquired(error) || !DataUnchanged(error)) return false;
     const auto backup = base_dir_ / "backups" / "before-import.json";
     if (!WriteTextAtomic(backup, plan.original, error) || ReadTextFile(backup) != plan.original) {
         SetError(error, "failed to create or verify pre-import backup"); return false;

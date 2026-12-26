@@ -270,6 +270,7 @@ private:
     Group* FindGroup(const std::string& group_id);
     const Group* FindGroup(const std::string& group_id) const;
     Group* EnsureRecycleBin();
+    bool DataUnchanged(std::string* error) const;
     bool SnapshotBeforeSave(std::filesystem::path& rolling, std::string* error) const;
     // Legacy Poner JSON is only accepted when importing, never for primary data or recovery.
     std::optional<LauncherData> ParseDataset(std::string text, bool* legacy, std::string* error);
@@ -291,6 +292,9 @@ private:
     ShortcutResolver* shortcut_resolver_ = nullptr;
     std::filesystem::path app_dir_;
 
+    // Exact bytes last read/written. Reject a stale full-file save under the profile lock.
+    mutable std::optional<std::string> saved_data_;
+    mutable std::optional<std::string> saved_settings_;
     LauncherData data_;
     Settings settings_;
     bool loaded_ = false;
