@@ -75,6 +75,10 @@ target("mlaunch")
     add_defines("UNICODE", "_UNICODE", "WIN32", "_WINDOWS", "UILIB_STATIC")
     add_includedirs("src/ui", {public = true})
 
+    -- Use the project version for both the fixed and display fields in VERSIONINFO.
+    set_configdir("$(builddir)/generated/mlaunch")
+    add_configfiles("src/ui/mlaunch_version.h.in")
+    add_includedirs("$(builddir)/generated/mlaunch")
     add_files("src/ui/*.cpp", "src/ui/preview.rc")
     add_headerfiles("src/ui/*.h")
     add_packages("nlohmann_json")

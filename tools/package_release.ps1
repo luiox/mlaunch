@@ -10,8 +10,13 @@ if ($build -notmatch '(?m)^set_version\("(\d+\.\d+\.\d+)"\)\s*$') { throw 'Expec
 $version = $Matches[1]
 $exe = Get-Item -LiteralPath (Join-Path $root 'build/windows/x64/release/mlaunch.exe')
 $info = $exe.VersionInfo
-if ($info.ProductVersion -ne $version -or $info.FileVersion -ne "$version.0" -or $info.OriginalFilename -ne 'mlaunch.exe') {
-    throw "Check preview.rc, xmake.lua and rebuild: expected mlaunch.exe $version."
+# Explorer exposes both display strings and the fixed numeric VERSIONINFO fields.
+$fileVersion = $info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart -join '.'
+$productVersion = $info.ProductMajorPart, $info.ProductMinorPart, $info.ProductBuildPart, $info.ProductPrivatePart -join '.'
+if ($info.FileDescription -cne 'mlaunch' -or $info.ProductName -cne 'mlaunch' -or $info.OriginalFilename -cne 'mlaunch.exe' -or
+    $info.FileVersion -ne $version -or $info.ProductVersion -ne $version -or
+    $fileVersion -ne "$version.0" -or $productVersion -ne "$version.0") {
+    throw "Expected mlaunch $version. Rebuild before packaging. Found '$($info.FileDescription)', file $($info.FileVersion) ($fileVersion), product $($info.ProductVersion) ($productVersion)."
 }
 $bytes = [IO.File]::ReadAllBytes($exe.FullName)
 $pe = [BitConverter]::ToInt32($bytes, 60)

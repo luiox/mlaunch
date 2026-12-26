@@ -4,7 +4,7 @@
 
 采用 `v主版本.次版本.补丁` 标签。补丁用于兼容修复，次版本用于新功能，破坏数据或操作兼容性时先写迁移与回退说明。实验构建不标成稳定版。已发布的标签和附件不覆盖；有问题发布新版本。
 
-1. 发布 PR 同步更新 `xmake.lua` 中的 `set_version`、`src/ui/preview.rc` 的数字及字符串版本和 `CHANGELOG.md` 的版本节。将「未发布」内容归档，注明日期、升级步骤、兼容性与限制。检查许可证和第三方声明。
+1. 发布 PR 只需更新 `xmake.lua` 的 `set_version` 和 `CHANGELOG.md` 的版本节。xmake 从 `set_version` 生成文件与产品的版本资源：字符串为 `X.Y.Z`，数字为 `X,Y,Z,0`。资源管理器的「文件版本」可能显示四段 `X.Y.Z.0`，「产品版本」为 `X.Y.Z`，文件描述应为 `mlaunch`。将「未发布」内容归档，注明日期、升级步骤、兼容性与限制。检查许可证和第三方声明。
 2. 按 [CONTRIBUTING.md](../CONTRIBUTING.md) 全新构建。用 `pwsh -File tools/package_release.ps1` 预检本地包。脚本只打包 x64 Release EXE、README、变更日志、许可与第三方声明，不递归收集工作区文件。
 3. 合入 `main`，在 [Actions](https://github.com/luiox/mlaunch/actions/workflows/build.yml) 选取对应的 **push / main** 构建，确认 Debug、Release 和测试均成功。只发布该次 CI 的 Release 附件，不重编、不使用 PR 或调试产物。CI 只读，不能自行发布。
 
