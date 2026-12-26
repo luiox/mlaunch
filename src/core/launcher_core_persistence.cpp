@@ -120,6 +120,13 @@ Settings LauncherBackend::ParsePonerCfg(const std::string& text) const {
     return settings;
 }
 
+bool LauncherBackend::SingleInstanceEnabled(const std::filesystem::path& base_dir) {
+    const auto raw = ReadFileChecked(base_dir / "nassistant.settings.json", nullptr);
+    if (!raw) return true;
+    const auto parsed = ParseJsonText(*raw, nullptr);
+    return !parsed || !parsed->root().is_object() || GetBool(parsed->root(), "singleInstance", true);
+}
+
 bool LauncherBackend::Load(std::string* error) {
     loaded_ = false;
     last_load_corrupted_ = false;
@@ -205,6 +212,7 @@ bool LauncherBackend::Load(std::string* error) {
         settings_.auto_hide = GetBool(root, "autoHide", false);
         settings_.autorun = GetBool(root, "autorun", false);
         settings_.start_hidden = GetBool(root, "startHidden", false);
+        settings_.single_instance = GetBool(root, "singleInstance", true);
         settings_.close_minimize = GetBool(root, "closeMinimize", false);
         settings_.auto_relative_paths = GetBool(root, "autoRelativePaths", false);
         settings_.tray_icon = GetBool(root, "trayIcon", true);
@@ -335,6 +343,7 @@ bool LauncherBackend::SaveSettings(std::string* error) const {
     SetBool(root, arena, "autoHide", settings_.auto_hide);
     SetBool(root, arena, "autorun", settings_.autorun);
     SetBool(root, arena, "startHidden", settings_.start_hidden);
+    SetBool(root, arena, "singleInstance", settings_.single_instance);
     SetBool(root, arena, "closeMinimize", settings_.close_minimize);
     SetBool(root, arena, "autoRelativePaths", settings_.auto_relative_paths);
     SetBool(root, arena, "trayIcon", settings_.tray_icon);

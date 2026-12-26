@@ -94,6 +94,7 @@ struct Settings {
     bool autorun = false;
     /// 启动时不显示主窗（热键唤出；配合开机自启）。
     bool start_hidden = false;
+    bool single_instance = true; // 同一 Windows 账户下重复启动时唤醒已有窗口。
     /// 兼容旧键 closeMinimize：关闭主窗口时收到托盘，显式退出不受影响。
     bool close_minimize = false;
     /// 双击启动模式：单击仅选中、双击启动（默认单击启动，对齐 VB6）。
@@ -171,6 +172,9 @@ public:
                     std::filesystem::path legacy_root,
                     LaunchExecutor* launch_executor,
                     ShortcutResolver* shortcut_resolver);
+
+    // Startup probe only: never migrate, recover, or write a profile on a duplicate launch.
+    static bool SingleInstanceEnabled(const std::filesystem::path& base_dir);
 
     /** @brief Load data and settings; recovers from incompatible/corrupted JSON when possible. */
     bool Load(std::string* error = nullptr);

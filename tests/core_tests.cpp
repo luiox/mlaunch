@@ -1034,6 +1034,30 @@ TEST(BackendTest, SettingsLockedAndAutoHidePersist) {
     EXPECT_TRUE(b2.CurrentSettings().autorun);
 }
 
+TEST(BackendTest, SingleInstanceProbeDefaultsToSafeAndNeverMigrates) {
+    const auto base = MakeTempDir("instance_probe");
+    const auto path = base / "nassistant.settings.json";
+    EXPECT_TRUE(core::LauncherBackend::SingleInstanceEnabled(base));
+    EXPECT_TRUE(std::filesystem::is_empty(base));
+    for (const auto* json : {"{}", "{", "[]", R"({"singleInstance":"false"})", R"({"singleInstance":0})"}) {
+        WriteText(path, json);
+        EXPECT_TRUE(core::LauncherBackend::SingleInstanceEnabled(base));
+    }
+    EXPECT_FALSE(std::filesystem::exists(base / "launcher.v2.json"));
+    core::LauncherBackend backend(base, base, nullptr, nullptr);
+    ASSERT_TRUE(backend.Load());
+    auto settings = backend.CurrentSettings();
+    EXPECT_TRUE(settings.single_instance);
+    settings.single_instance = false;
+    ASSERT_TRUE(backend.UpdateSettings(settings));
+    EXPECT_FALSE(core::LauncherBackend::SingleInstanceEnabled(base));
+    ASSERT_TRUE(backend.Load());
+    EXPECT_FALSE(backend.CurrentSettings().single_instance);
+    settings.single_instance = true;
+    ASSERT_TRUE(backend.UpdateSettings(settings));
+    EXPECT_TRUE(core::LauncherBackend::SingleInstanceEnabled(base));
+}
+
 TEST(BackendTest, NewBehaviorSettingsPersistAndClamp) {
     const auto legacy = MakeTempDir("legacy_newsettings");
     const auto base = MakeTempDir("base_newsettings");
