@@ -6,7 +6,7 @@
 
 | 要修改的行为 | 入口与边界 |
 | --- | --- |
-| 启动、单实例和窗口初始化 | [main.cpp](../src/ui/main.cpp) 先记录启动工作目录，再初始化 DuiLib。`LoadBackendData()` 成功后才创建窗口，随后渲染列表、恢复布局、注册热键并同步托盘和自启。 |
+| 启动、单实例和窗口初始化 | [main.cpp](../src/ui/main.cpp) 先记录启动工作目录，再初始化 DuiLib。用[账户互斥体](../src/core/user_mutex.h)和旧版会话标记判断重复启动；只读探测开关后异步唤醒原窗口或允许多开。只有获准启动的进程才执行 `LoadBackendData()`，成功后再创建窗口。 |
 | 分组与项目增删改、撤销 | [core::LauncherBackend](../src/core/launcher_core.h) 管理数据；[launcher_core.cpp](../src/core/launcher_core.cpp) 处理变更和失败回滚。保存失败时不能留下看似成功的内存状态或日志。 |
 | 读取、备份与导入 | [持久化](../src/core/launcher_core_persistence.cpp) 处理首次加载、备份与恢复；[导入](../src/core/launcher_import.cpp) 负责格式校验、预览和合并；[路径转换](../src/core/portable_path.h) 处理便携路径。 |
 | 项目启动 | [启动逻辑](../src/core/launcher_core_launch.cpp) 通过 `LaunchExecutor` 调用 [Shell 实现](../src/ui/shell_services.cpp)。快捷方式由 `ShortcutResolver` 解析。测试注入替身，不运行真实程序。启动成功但统计保存失败时，只报告保存错误，不重试启动。 |

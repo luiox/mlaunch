@@ -38,9 +38,7 @@ inline std::filesystem::path GetAppBaseDir() {
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, local_app_data))) {
         out = std::filesystem::path(local_app_data) / "nassistant";
     }
-    std::error_code ec;
-    std::filesystem::create_directories(out, ec);
-    return out;
+    return out; // Only Load and explicit saves create the directory, never a startup probe.
 }
 
 inline bool IsSenderFromList(DuiLib::CControlUI* sender, DuiLib::CListUI* list) {

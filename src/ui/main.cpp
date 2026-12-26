@@ -2,6 +2,7 @@
 #include <UIlib.h>
 #include <cstdio>
 #include <filesystem>
+#include <memory>
 
 #include "app_window.h"
 #include "app_window_internal.h"
@@ -16,21 +17,25 @@ enum class Startup { Primary, Secondary, Activate, ActivateLegacy, Error };
 
 // Keep both markers alive until process exit, even in multi-instance mode. Re-enabling
 // the setting then protects all running copies without closing any of their windows.
-Startup ClaimInstance() {
+using Marker = std::unique_ptr<void, decltype(&::CloseHandle)>;
+
+Startup ClaimInstance(Marker& account_marker, Marker& session_marker) {
     core::ProfileLock lock;
     if (!lock.Acquired(nullptr)) return Startup::Error;
     const auto name = core::UserMutexPrefix() + L"SingleInstance";
-    const auto marker = ::CreateMutexW(nullptr, FALSE, name.c_str());
+    Marker marker(::CreateMutexW(nullptr, FALSE, name.c_str()), ::CloseHandle);
     const bool running = ::GetLastError() == ERROR_ALREADY_EXISTS;
     if (!marker) return Startup::Error;
-    const auto local = ::CreateMutexW(nullptr, FALSE, L"Local\\mlaunch.SingleInstance");
+    Marker local(::CreateMutexW(nullptr, FALSE, L"Local\\mlaunch.SingleInstance"), ::CloseHandle);
     const bool in_session = ::GetLastError() == ERROR_ALREADY_EXISTS;
     if (!local) return Startup::Error;
-    if (!running && !in_session) return Startup::Primary;
     // Older versions cannot detect conflicting writes. Never allow a second writer with them.
-    if (!running) return Startup::ActivateLegacy;
-    if (!core::LauncherBackend::SingleInstanceEnabled(appwin::GetAppBaseDir())) return Startup::Secondary;
-    return Startup::Activate;
+    if (!running && in_session) return Startup::ActivateLegacy;
+    if (running && core::LauncherBackend::SingleInstanceEnabled(appwin::GetAppBaseDir())) return Startup::Activate;
+    // Rejected launches must not keep a phantom instance alive while waiting or showing an error.
+    account_marker = std::move(marker);
+    session_marker = std::move(local);
+    return running ? Startup::Secondary : Startup::Primary;
 }
 
 bool ActivateInstance(bool legacy) {
@@ -72,10 +77,6 @@ void SetupConsoleOutput() {
 int APIENTRY wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int) {
     appui::EnableDpiAwareness();
 
-#ifdef MLAUNCH_DEV_CONSOLE
-    SetupConsoleOutput();
-#endif
-
     // DuiLib 的 SetCurrentPath 会把进程 CWD 改成 exe 目录，
     // 旧版 Poner 数据发现依赖启动目录，必须先在这里捕获。
     const std::filesystem::path legacy_root = std::filesystem::current_path();
@@ -89,7 +90,8 @@ int APIENTRY wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int) {
     CPaintManagerUI::SetCurrentPath(CPaintManagerUI::GetInstancePath());
     CPaintManagerUI::SetResourcePath(CPaintManagerUI::GetInstancePath());
 
-    const auto startup = ClaimInstance();
+    Marker account_marker(nullptr, ::CloseHandle), session_marker(nullptr, ::CloseHandle);
+    const auto startup = ClaimInstance(account_marker, session_marker);
     if (startup == Startup::Error || startup == Startup::Activate || startup == Startup::ActivateLegacy) {
         const bool failed = startup == Startup::Error || !ActivateInstance(startup == Startup::ActivateLegacy);
         if (failed) {
@@ -101,6 +103,9 @@ int APIENTRY wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int) {
         CoUninitialize();
         return failed ? 1 : 0;
     }
+#ifdef MLAUNCH_DEV_CONSOLE
+    SetupConsoleOutput();
+#endif
     AppWindow* frame = new AppWindow(legacy_root, startup == Startup::Secondary);
     if (frame == nullptr) {
         CoUninitialize();

@@ -15,7 +15,7 @@ bool CheckSnapshot(const std::filesystem::path& path, const std::optional<std::s
                    std::string* error) {
     std::error_code ec;
     if (expected ? ReadFileChecked(path, error) == expected : (!std::filesystem::exists(path, ec) && !ec)) return true;
-    SetError(error, "文件已更改或无法读取，为避免覆盖未保存。请重新打开启动器后再试。");
+    SetError(error, "文件已更改或无法读取，本次未保存。请重新打开启动器后再试。");
     return false;
 }
 
