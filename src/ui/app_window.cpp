@@ -79,10 +79,11 @@ LRESULT CALLBACK LockWindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM l
 }
 } // namespace
 
-AppWindow::AppWindow(std::filesystem::path legacy_root)
+AppWindow::AppWindow(std::filesystem::path legacy_root, bool secondary)
     : launch_executor_(),
       shortcut_resolver_(),
       backend_(appwin::GetAppBaseDir(), std::move(legacy_root), &launch_executor_, &shortcut_resolver_),
+      secondary_(secondary),
       list_controller_(*this),
       search_controller_(*this),
       dialog_manager_(*this) {
@@ -345,12 +346,12 @@ LRESULT AppWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
     ApplyPanelSide();
     RestoreUiState();
     UpdateWindowIcons(appui::QueryWindowDpi(m_hWnd));
-    RegisterConfiguredHotkey();
+    if (!secondary_) RegisterConfiguredHotkey();
     SyncTray();
     // 自动隐藏开关随设置生效。
     auto_hide_ = backend_.CurrentSettings().auto_hide;
     // 开机自启注册表每次启动按设置对齐（exe 挪位后修正路径/清残留）。
-    if (!ApplyAutorunRegistry(backend_.CurrentSettings().autorun))
+    if (!secondary_ && !ApplyAutorunRegistry(backend_.CurrentSettings().autorun))
         status_.Error("同步开机自启失败，请检查系统权限");
 
     __InitWindow();
@@ -822,10 +823,11 @@ void AppWindow::ApplyAppearance(const core::Settings* previous) {
 
 void AppWindow::ApplySettings(const core::Settings& previous) {
     status_.SetEnabled(backend_.CurrentSettings().show_notifications);
-    if (!hotkey_registered_ && !backend_.CurrentSettings().hotkey.empty())
+    if (!secondary_ && !hotkey_registered_ && !backend_.CurrentSettings().hotkey.empty())
         RegisterConfiguredHotkey();
     SyncTray();
-    if (!ApplyAutorunRegistry(backend_.CurrentSettings().autorun))
+    if ((!secondary_ || previous.autorun != backend_.CurrentSettings().autorun) &&
+        !ApplyAutorunRegistry(backend_.CurrentSettings().autorun))
         status_.Error("同步开机自启失败，请检查系统权限");
 
     auto_hide_ = backend_.CurrentSettings().auto_hide;
@@ -943,7 +945,7 @@ LRESULT AppWindow::OnNcHitTest(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bH
 }
 
 bool AppWindow::ShouldStartHidden() const {
-    return backend_.CurrentSettings().start_hidden && (hotkey_registered_ || tray_.IsAvailable());
+    return !secondary_ && backend_.CurrentSettings().start_hidden && (hotkey_registered_ || tray_.IsAvailable());
 }
 
 void AppWindow::ApplyDefaultWindowSize(bool center) {

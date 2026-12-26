@@ -271,6 +271,15 @@ int AppWindow::HoverGroupAt(POINT pt) const {
 }
 
 LRESULT AppWindow::HandleCustomMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) {
+    if (uMsg == launcher::constants::kActivateInstanceMsg) {
+        bHandled = TRUE;
+        if (!exit_requested_) {
+            ShowMainWindow();
+            const auto popup = ::GetLastActivePopup(m_hWnd);
+            if (popup != m_hWnd && ::IsWindowVisible(popup)) ::SetForegroundWindow(popup);
+        }
+        return 0;
+    }
     auto normalize_point = [&](int x, int y) {
         POINT pt{x, y};
         RECT client{};
@@ -814,7 +823,7 @@ LRESULT AppWindow::OnClose(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandl
     SaveUiState();
     // Persist once on exit, not on every hover or keyboard selection.
     auto saved = backend_.CurrentSettings();
-    if (!active_group_id_.empty() && !backend_.IsRecycleBinId(active_group_id_) &&
+    if (!secondary_ && !active_group_id_.empty() && !backend_.IsRecycleBinId(active_group_id_) &&
         saved.current_group != active_group_id_ &&
         std::find(group_ids_.begin(), group_ids_.end(), active_group_id_) != group_ids_.end()) {
         saved.current_group = active_group_id_;
