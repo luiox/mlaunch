@@ -94,6 +94,7 @@ struct Settings {
     bool autorun = false;
     /// 启动时不显示主窗（热键唤出；配合开机自启）。
     bool start_hidden = false;
+    bool single_instance = true; // 同一 Windows 账户下重复启动时唤醒已有窗口。
     /// 兼容旧键 closeMinimize：关闭主窗口时收到托盘，显式退出不受影响。
     bool close_minimize = false;
     /// 双击启动模式：单击仅选中、双击启动（默认单击启动，对齐 VB6）。
@@ -171,6 +172,9 @@ public:
                     std::filesystem::path legacy_root,
                     LaunchExecutor* launch_executor,
                     ShortcutResolver* shortcut_resolver);
+
+    // Startup probe only: never migrate, recover, or write a profile on a duplicate launch.
+    static bool SingleInstanceEnabled(const std::filesystem::path& base_dir);
 
     /** @brief Load data and settings; recovers from incompatible/corrupted JSON when possible. */
     bool Load(std::string* error = nullptr);
@@ -266,6 +270,7 @@ private:
     Group* FindGroup(const std::string& group_id);
     const Group* FindGroup(const std::string& group_id) const;
     Group* EnsureRecycleBin();
+    bool DataUnchanged(std::string* error) const;
     bool SnapshotBeforeSave(std::filesystem::path& rolling, std::string* error) const;
     // Legacy Poner JSON is only accepted when importing, never for primary data or recovery.
     std::optional<LauncherData> ParseDataset(std::string text, bool* legacy, std::string* error);
@@ -287,6 +292,9 @@ private:
     ShortcutResolver* shortcut_resolver_ = nullptr;
     std::filesystem::path app_dir_;
 
+    // Exact bytes last read/written. Reject a stale full-file save under the profile lock.
+    mutable std::optional<std::string> saved_data_;
+    mutable std::optional<std::string> saved_settings_;
     LauncherData data_;
     Settings settings_;
     bool loaded_ = false;

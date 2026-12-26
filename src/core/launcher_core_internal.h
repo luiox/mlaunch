@@ -27,6 +27,7 @@
 #include "libca/json/json.hpp"
 
 #include "logger.h"
+#include "user_mutex.h"
 #include "utils/string_util.h"
 
 namespace core {

@@ -58,6 +58,7 @@ private:
     appui::CheckBoxUI* confirm_reorder_check_ = nullptr;
     appui::CheckBoxUI* rename_group_check_ = nullptr;
     appui::CheckBoxUI* recycle_bin_check_ = nullptr;
+    appui::CheckBoxUI* single_instance_check_ = nullptr;
     appui::CheckBoxUI* autorun_check_ = nullptr;
     appui::CheckBoxUI* starthidden_check_ = nullptr;
     appui::CheckBoxUI* closemin_check_ = nullptr;

@@ -26,7 +26,7 @@ public:
      * @param legacy_root process start directory (captured before DuiLib changes CWD);
      *                    used for legacy Poner Data.json/Poner.cfg discovery.
      */
-    explicit AppWindow(std::filesystem::path legacy_root);
+    explicit AppWindow(std::filesystem::path legacy_root, bool secondary = false);
     LPCTSTR GetWindowClassName() const override { return _T("NAssistantMainFrame"); }
     DuiLib::CDuiString GetSkinFile() override { return _T(""); }
     DuiLib::CDuiString GetSkinFolder() { return _T(""); }
@@ -175,6 +175,7 @@ private:
     core::ShellShortcutResolver shortcut_resolver_;
 
     core::LauncherBackend backend_;
+    const bool secondary_;
     StatusPresenter status_;
     ListController list_controller_;
     SearchController search_controller_;

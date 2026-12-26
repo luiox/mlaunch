@@ -325,6 +325,9 @@ LRESULT SettingsWindow::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
     page_startup->SetChildPadding(6);
     page_startup->SetVisible(false);
     content->Add(page_startup);
+    single_instance_check_ = make_check_row(page_startup, _T("settings_single_instance_check"),
+        _T("同一账户只运行一个启动器"), draft_.single_instance);
+    page_startup->Add(MakeHint(_T("再次启动时唤出已有窗口。")));
     autorun_check_ = make_check_row(page_startup, _T("settings_autorun_check"), _T("开机自动启动"), draft_.autorun);
     starthidden_check_ = make_check_row(page_startup, _T("settings_starthidden_check"), _T("启动时隐藏主窗（热键或托盘唤出）"), draft_.start_hidden);
     {
@@ -544,6 +547,7 @@ void SettingsWindow::Confirm() {
     next.show_recycle_bin = recycle_bin_check_->IsChecked();
     next.confirm_reorder = confirm_reorder_check_->IsChecked();
     next.double_click_rename_group = rename_group_check_->IsChecked();
+    next.single_instance = single_instance_check_->IsChecked();
     next.autorun = autorun_check_->IsChecked();
     next.start_hidden = starthidden_check_->IsChecked();
     next.close_minimize = closemin_check_->IsChecked();

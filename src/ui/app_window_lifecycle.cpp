@@ -78,6 +78,7 @@ void AppWindow::FitToWorkArea() {
 }
 
 void AppWindow::SaveUiState() {
+    if (secondary_) return; // Additional windows do not replace the primary layout.
     WINDOWPLACEMENT placement{sizeof(placement)};
     if (!::GetWindowPlacement(m_hWnd, &placement)) return;
     // 普通窗口直接读屏幕坐标。最大化/最小化时 rcNormalPosition 是工作区坐标。

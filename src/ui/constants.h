@@ -83,6 +83,7 @@ constexpr UINT kFocusGroupRenameMsg = WM_APP + 0x1D;
 
 // First show: group row rectangles become valid after layout, not during WM_CREATE.
 constexpr UINT kRevealGroupMsg = WM_APP + 0x1E;
+constexpr UINT kActivateInstanceMsg = WM_APP + 0x1F;
 
 namespace timer {
 constexpr UINT_PTR kUiStateSave = 0x4E53;

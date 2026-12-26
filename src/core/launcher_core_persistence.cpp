@@ -11,6 +11,14 @@
 
 namespace core {
 namespace {
+bool CheckSnapshot(const std::filesystem::path& path, const std::optional<std::string>& expected,
+                   std::string* error) {
+    std::error_code ec;
+    if (expected ? ReadFileChecked(path, error) == expected : (!std::filesystem::exists(path, ec) && !ec)) return true;
+    SetError(error, "文件已更改或无法读取，本次未保存。请重新打开启动器后再试。");
+    return false;
+}
+
 void NormalizeWindowSize(Settings& settings) {
     using namespace launcher::constants::layout;
     settings.group_panel_width = std::clamp<double>(settings.group_panel_width, kMinGroupPanelWidth, kMaxGroupPanelWidth);
@@ -120,9 +128,20 @@ Settings LauncherBackend::ParsePonerCfg(const std::string& text) const {
     return settings;
 }
 
+bool LauncherBackend::SingleInstanceEnabled(const std::filesystem::path& base_dir) {
+    const auto raw = ReadFileChecked(base_dir / "nassistant.settings.json", nullptr);
+    if (!raw) return true;
+    const auto parsed = ParseJsonText(*raw, nullptr);
+    return !parsed || !parsed->root().is_object() || GetBool(parsed->root(), "singleInstance", true);
+}
+
 bool LauncherBackend::Load(std::string* error) {
     loaded_ = false;
     last_load_corrupted_ = false;
+    ProfileLock lock;
+    if (!lock.Acquired(error)) return false;
+    saved_data_.reset();
+    saved_settings_.reset();
 
     std::error_code ec;
     std::filesystem::create_directories(base_dir_, ec);
@@ -149,7 +168,8 @@ bool LauncherBackend::Load(std::string* error) {
         auto raw = ReadFileChecked(data_path_, error);
         if (!raw) return false;
         std::string reason;
-        auto parsed = ParseDataset(std::move(*raw), nullptr, &reason);
+        saved_data_ = std::move(*raw);
+        auto parsed = ParseDataset(*saved_data_, nullptr, &reason);
         if (parsed) {
             data_ = std::move(*parsed);
         } else {
@@ -180,6 +200,7 @@ bool LauncherBackend::Load(std::string* error) {
             SetError(error, "invalid nassistant.settings.json: " + parse_error);
             return false;
         }
+        saved_settings_ = std::move(*raw);
         const auto& root = parsed->root();
         settings_.hotkey = GetStr(root, "hotkey", std::string("Alt+1"));
         settings_.window_title = GetStr(root, "windowTitle", std::string("Poner"));
@@ -205,6 +226,7 @@ bool LauncherBackend::Load(std::string* error) {
         settings_.auto_hide = GetBool(root, "autoHide", false);
         settings_.autorun = GetBool(root, "autorun", false);
         settings_.start_hidden = GetBool(root, "startHidden", false);
+        settings_.single_instance = GetBool(root, "singleInstance", true);
         settings_.close_minimize = GetBool(root, "closeMinimize", false);
         settings_.auto_relative_paths = GetBool(root, "autoRelativePaths", false);
         settings_.tray_icon = GetBool(root, "trayIcon", true);
@@ -242,7 +264,9 @@ bool LauncherBackend::Load(std::string* error) {
             return false;
         }
         // Keep the original until atomic replacement, and out of normal backup rotation.
-        if (!WriteTextAtomic(data_path_, SerializeCurrentData(), error)) return false;
+        auto recovered = SerializeCurrentData();
+        if (!WriteTextAtomic(data_path_, recovered, error)) return false;
+        saved_data_ = std::move(recovered);
         last_load_corrupted_ = true;
     } else if (!exists && !SaveData(error)) {
         return false;
@@ -292,15 +316,23 @@ std::string LauncherBackend::SerializeCurrentData() const {
     return SerializeDocument(doc);
 }
 
+bool LauncherBackend::DataUnchanged(std::string* error) const {
+    return CheckSnapshot(data_path_, saved_data_, error);
+}
+
 bool LauncherBackend::SaveData(std::string* error) const {
+    ProfileLock lock;
+    if (!lock.Acquired(error) || !DataUnchanged(error)) return false;
     std::filesystem::path rolling;
     if (!SnapshotBeforeSave(rolling, error)) return false;
-    if (!WriteTextAtomic(data_path_, SerializeCurrentData(), error)) {
+    auto serialized = SerializeCurrentData();
+    if (!WriteTextAtomic(data_path_, serialized, error)) {
         // Repeated failed attempts must not evict older, useful restore points.
         std::error_code ec;
         if (!rolling.empty()) std::filesystem::remove(rolling, ec);
         return false;
     }
+    saved_data_ = std::move(serialized);
     if (!rolling.empty()) {
         PruneBackups(rolling.parent_path(), std::clamp(settings_.backup_rolling_count, 2, 20),
                      std::clamp(settings_.backup_daily_days, 3, 90));
@@ -335,6 +367,7 @@ bool LauncherBackend::SaveSettings(std::string* error) const {
     SetBool(root, arena, "autoHide", settings_.auto_hide);
     SetBool(root, arena, "autorun", settings_.autorun);
     SetBool(root, arena, "startHidden", settings_.start_hidden);
+    SetBool(root, arena, "singleInstance", settings_.single_instance);
     SetBool(root, arena, "closeMinimize", settings_.close_minimize);
     SetBool(root, arena, "autoRelativePaths", settings_.auto_relative_paths);
     SetBool(root, arena, "trayIcon", settings_.tray_icon);
@@ -354,7 +387,12 @@ bool LauncherBackend::SaveSettings(std::string* error) const {
     SetF64(root, arena, "mainWindowHeight", settings_.main_window_height);
     doc.root() = std::move(root);
 
-    return WriteTextAtomic(settings_path_, SerializeDocument(doc), error);
+    ProfileLock lock;
+    if (!lock.Acquired(error) || !CheckSnapshot(settings_path_, saved_settings_, error)) return false;
+    auto serialized = SerializeDocument(doc);
+    if (!WriteTextAtomic(settings_path_, serialized, error)) return false;
+    saved_settings_ = std::move(serialized);
+    return true;
 }
 
 bool LauncherBackend::EnsureLoaded(std::string* error) const {
@@ -366,17 +404,14 @@ bool LauncherBackend::EnsureLoaded(std::string* error) const {
 }
 
 bool LauncherBackend::SnapshotBeforeSave(std::filesystem::path& rolling, std::string* error) const {
+    if (!saved_data_) return true; // Initial installation.
     std::error_code ec;
-    const bool exists = std::filesystem::exists(data_path_, ec);
-    if (!exists && !ec) return true; // Initial installation.
     const auto dir = base_dir_ / "backups";
     const auto fail = [&]() {
         SetError(error, "无法创建数据备份，未覆盖当前文件。请检查备份目录和磁盘空间。");
         return false;
     };
-    if (ec) return fail();
-    auto previous = ReadFileChecked(data_path_, error);
-    if (!previous || previous->empty()) return fail();
+    const auto& previous = saved_data_;
     std::filesystem::create_directories(dir, ec);
     if (ec) return fail();
 

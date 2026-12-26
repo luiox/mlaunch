@@ -1034,6 +1034,53 @@ TEST(BackendTest, SettingsLockedAndAutoHidePersist) {
     EXPECT_TRUE(b2.CurrentSettings().autorun);
 }
 
+TEST(BackendTest, ConcurrentWindowsCannotOverwriteNewerSettingsOrItems) {
+    const auto base = MakeTempDir("instance_stale");
+    core::LauncherBackend first(base, base, nullptr, nullptr), other(base, base, nullptr, nullptr);
+    ASSERT_TRUE(first.Load());
+    auto settings = first.CurrentSettings();
+    settings.single_instance = false;
+    ASSERT_TRUE(first.UpdateSettings(settings));
+    ASSERT_TRUE(other.Load());
+    settings.single_instance = true;
+    ASSERT_TRUE(first.UpdateSettings(settings));
+    auto stale = other.CurrentSettings();
+    stale.window_title = "stale";
+    EXPECT_FALSE(other.UpdateSettings(stale));
+    EXPECT_NE(other.CurrentSettings().window_title, "stale");
+    EXPECT_TRUE(core::LauncherBackend::SingleInstanceEnabled(base));
+    const auto id = other.AddGroup("keep");
+    ASSERT_FALSE(id.empty());
+    EXPECT_TRUE(first.AddGroup("stale").empty());
+    ASSERT_TRUE(first.Load());
+    ASSERT_NE(FindGroupById(first, id), nullptr);
+    EXPECT_TRUE(first.RenameGroup(id, "current"));
+}
+
+TEST(BackendTest, SingleInstanceProbeDefaultsToSafeAndNeverMigrates) {
+    const auto base = MakeTempDir("instance_probe");
+    const auto path = base / "nassistant.settings.json";
+    EXPECT_TRUE(core::LauncherBackend::SingleInstanceEnabled(base));
+    EXPECT_TRUE(std::filesystem::is_empty(base));
+    for (const auto* json : {"{}", "{", "[]", R"({"singleInstance":"false"})", R"({"singleInstance":0})"}) {
+        WriteText(path, json);
+        EXPECT_TRUE(core::LauncherBackend::SingleInstanceEnabled(base));
+    }
+    EXPECT_FALSE(std::filesystem::exists(base / "launcher.v2.json"));
+    core::LauncherBackend backend(base, base, nullptr, nullptr);
+    ASSERT_TRUE(backend.Load());
+    auto settings = backend.CurrentSettings();
+    EXPECT_TRUE(settings.single_instance);
+    settings.single_instance = false;
+    ASSERT_TRUE(backend.UpdateSettings(settings));
+    EXPECT_FALSE(core::LauncherBackend::SingleInstanceEnabled(base));
+    ASSERT_TRUE(backend.Load());
+    EXPECT_FALSE(backend.CurrentSettings().single_instance);
+    settings.single_instance = true;
+    ASSERT_TRUE(backend.UpdateSettings(settings));
+    EXPECT_TRUE(core::LauncherBackend::SingleInstanceEnabled(base));
+}
+
 TEST(BackendTest, NewBehaviorSettingsPersistAndClamp) {
     const auto legacy = MakeTempDir("legacy_newsettings");
     const auto base = MakeTempDir("base_newsettings");

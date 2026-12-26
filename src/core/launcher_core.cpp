@@ -363,6 +363,8 @@ int LauncherBackend::ConvertItemPaths(bool relative, std::string* error, const P
         return -1;
     }
     if (plan->changes.empty()) return 0;
+    ProfileLock lock;
+    if (!lock.Acquired(error) || !DataUnchanged(error)) return -1;
     const auto backup = base_dir_ / "backups" / "before-conversion.json";
     const auto original = SerializeCurrentData();
     if (!WriteTextAtomic(backup, original, error) || ReadTextFile(backup) != original) {

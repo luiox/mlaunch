@@ -55,6 +55,7 @@
 ```json
 {
   "hotkey": "Alt+1",
+  "singleInstance": true,
   "executeHide": true,
   "executeToTray": false,
   "showRecycleBin": true,
@@ -65,6 +66,7 @@
 }
 ```
 
+- `singleInstance`：同一 Windows 账户是否只运行一个启动器。默认 `true`，仅布尔值 `false` 允许多开。多个窗口共用数据与设置，保存前会检查磁盘内容，拒绝覆盖其他窗口已保存的改动。
 - `hotkey`：全局热键，默认 `Alt+1`，空字符串不注册。修改热键失败时保留原热键。
 - `executeHide`：启动成功后是否收起主窗口，默认开启。关闭时忽略 `executeToTray`；开启时 `executeToTray` 为 `false`（默认）表示最小化到任务栏，为 `true` 表示收至托盘。
 - `showRecycleBin`：在分组栏显示已创建的回收站，默认开启。仅控制入口，不修改数据中 `recycle_bin` 组的 `hidden` 标志。
